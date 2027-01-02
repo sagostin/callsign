@@ -1,19 +1,19 @@
 <template>
   <div class="view-container">
-    <div class="page-header">
+    <div class="view-header">
       <h2>Voicemail</h2>
-      <div class="filters">
-        <button class="filter-btn" :class="{ active: filter === 'new' }" @click="filter = 'new'">
-          New ({{ newCount }})
-        </button>
-        <button class="filter-btn" :class="{ active: filter === 'saved' }" @click="filter = 'saved'">
-          Saved ({{ savedCount }})
-        </button>
-        <button class="filter-btn" :class="{ active: filter === 'all' }" @click="filter = 'all'">
-          All
-        </button>
-      </div>
-      <router-link to="/greetings" class="greet-link">Greetings</router-link>
+      <router-link to="/greetings" class="btn-secondary">Greetings</router-link>
+    </div>
+    <div class="tabs">
+      <button class="tab" :class="{ active: filter === 'new' }" @click="filter = 'new'">
+        New ({{ newCount }})
+      </button>
+      <button class="tab" :class="{ active: filter === 'saved' }" @click="filter = 'saved'">
+        Saved ({{ savedCount }})
+      </button>
+      <button class="tab" :class="{ active: filter === 'all' }" @click="filter = 'all'">
+        All
+      </button>
     </div>
 
     <!-- Loading -->
@@ -24,7 +24,7 @@
     <!-- Empty State -->
     <div v-else-if="filteredMessages.length === 0" class="empty-state">
       <Voicemail class="empty-icon" />
-      <p>No {{ filter }} voicemail messages</p>
+      <p>{{ { new: 'No new messages.', saved: 'No saved messages.' }[filter] || 'No messages yet.' }}</p>
     </div>
 
     <!-- Message List -->
@@ -398,13 +398,7 @@ onUnmounted(() => {
 }
 
 .view-container { padding: 8px 0; }
-.page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
-.page-header h2 { font-size: 20px; font-weight: 700; color: var(--text-primary); }
 
-.greet-link { padding: 6px 12px; font-size: 13px; font-weight: 600; color: var(--primary-color); text-decoration: none; white-space: nowrap; }
-.filters { display: flex; align-items: center; gap: 4px; background: #f1f5f9; padding: 4px; border-radius: 8px; }
-.filter-btn { padding: 6px 12px; border: none; background: none; font-size: 13px; font-weight: 600; color: #64748b; cursor: pointer; border-radius: 6px; }
-.filter-btn.active { background: white; color: var(--primary-color); box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
 
 .loading-state, .empty-state { text-align: center; padding: 60px 20px; color: var(--text-muted); }
 .empty-icon { width: 48px; height: 48px; margin-bottom: 12px; opacity: 0.5; }
@@ -416,10 +410,10 @@ onUnmounted(() => {
   display: flex; align-items: center; gap: 16px;
   background: white; border: 1px solid var(--border-color);
   padding: 16px; border-radius: var(--radius-md);
-  transition: all 0.2s;
+  transition: var(--transition-colors);
 }
-.vm-item.unread { border-left: 3px solid var(--primary-color); background: #F8FAFC; }
-.vm-item.urgent { border-left: 3px solid #dc2626; }
+.vm-item.unread { border-color: var(--primary-color); }
+.vm-item.urgent { border-color: var(--status-bad); }
 .vm-item.urgent .caller { font-weight: 700; }
 .vm-icon {
   flex-shrink: 0; width: 40px; height: 40px; background: #e2e8f0; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #64748b;
@@ -433,14 +427,8 @@ onUnmounted(() => {
 .vm-meta { font-size: 12px; color: var(--text-muted); }
 
 .vm-actions { display: flex; align-items: center; gap: 8px; }
-.btn-icon { background: none; border: none; cursor: pointer; color: var(--text-muted); padding: 8px; border-radius: 6px; }
-.btn-icon:hover { background: #f1f5f9; color: var(--text-primary); }
 .btn-icon.circle { border: 1px solid var(--border-color); border-radius: 50%; width: 36px; height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; }
 .btn-icon.circle.playing { background: var(--primary-color); border-color: var(--primary-color); color: white; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; }
-.btn-secondary:hover { border-color: var(--primary-color); color: var(--primary-color); }
-.btn-secondary { display: inline-flex; align-items: center; gap: 4px; }
-.btn-secondary:disabled { opacity: .6; cursor: default; }
 .icon { width: 20px; height: 20px; }
 .icon-sm { width: 16px; height: 16px; }
 
@@ -475,7 +463,6 @@ onUnmounted(() => {
 .slide-up-enter-from, .slide-up-leave-to { transform: translateY(100%); }
 
 @media (max-width: 768px) {
-  .page-header { flex-wrap: wrap; gap: 12px; }
   .vm-item { flex-wrap: wrap; gap: 12px; padding: 12px; }
   .vm-details { min-width: 0; flex: 1 1 0; }
   .vm-actions { flex-basis: 100%; flex-wrap: wrap; justify-content: flex-end; }

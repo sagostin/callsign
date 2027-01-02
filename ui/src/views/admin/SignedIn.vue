@@ -168,9 +168,6 @@ async function signOut() {
 </script>
 
 <style scoped>
-.view-header { display: flex; justify-content: space-between; align-items: center; gap: var(--spacing-md); flex-wrap: wrap; margin-bottom: var(--spacing-lg); }
-.filter-bar { align-items: center; margin-bottom: 16px; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: var(--text-xs); font-weight: 500; cursor: pointer; }
 .notice { padding: 10px 14px; margin-bottom: 16px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: #fff; font-size: var(--text-sm); }
 .notice.bad { color: var(--status-bad); }
 .what { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }

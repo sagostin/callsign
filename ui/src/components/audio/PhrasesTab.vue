@@ -5,7 +5,7 @@
 
   <PhraseForm v-if="form" :key="form.id || 'new'" :api="api" :system="system" :phrase="form.id ? form : null" @saved="saved" @close="form = null" />
 
-  <div class="panel">
+  <div class="listing">
     <div class="bar">
       <input v-model="search" type="search" class="input-field search" placeholder="Search phrases…" aria-label="Search phrases">
       <button v-if="!form" type="button" class="btn-primary" @click="form = {}">Add phrase</button>

@@ -199,11 +199,6 @@ onMounted(load)
 </script>
 
 <style scoped>
-.view-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 16px; }
-.header-content p { max-width: 70ch; }
-.btn-primary { white-space: nowrap; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; font-weight: 600; cursor: pointer; }
-.btn-link:disabled { color: var(--text-muted); cursor: not-allowed; }
 .text-bad { color: var(--status-bad); }
 .cos-form { display: flex; flex-direction: column; gap: 14px; margin-bottom: 20px; }
 .cos-fieldset { border: none; padding: 0; margin: 0; gap: 8px; }

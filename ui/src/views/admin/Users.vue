@@ -105,11 +105,7 @@ async function remove(u) {
 </script>
 
 <style scoped>
-.header-actions { display: flex; gap: 8px; flex-shrink: 0; }
-.btn-icon { width: 14px; height: 14px; }
 .user { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .user-name { font-weight: var(--font-medium); color: var(--text-primary); }
 .user-email { font-size: var(--text-xs); color: var(--text-muted); overflow-wrap: anywhere; }
-.btn-link { background: none; border: none; padding: 4px 6px; color: var(--primary-color); font-size: var(--text-sm); cursor: pointer; }
-.btn-link.danger { color: var(--status-bad); }
 </style>

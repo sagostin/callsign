@@ -2,22 +2,21 @@
   <div class="view-container">
     <div class="view-header">
       <h2>Config Inspector</h2>
-      <p class="text-muted">Debug and inspect generated FreeSWITCH XML configuration.</p>
       <ServerPicker v-model="server" :servers="servers" />
     </div>
 
     <!-- Tab Navigation -->
-    <div class="tab-nav">
+    <div class="tabs">
       <button 
-        class="tab-btn" 
+        class="tab" 
         :class="{ active: activeTab === 'debug' }" 
         @click="activeTab = 'debug'"
       >
         <WrenchIcon class="tab-icon" />
-        XML Debugger
+        Try a lookup
       </button>
       <button 
-        class="tab-btn" 
+        class="tab" 
         :class="{ active: activeTab === 'files' }" 
         @click="activeTab = 'files'; loadDirectory()"
       >
@@ -58,7 +57,7 @@
             <!-- Dynamic Generated Files Section (only at root) -->
             <div v-if="!currentPath && !loadingFiles" class="dynamic-section">
               <div class="section-label">
-                <ZapIcon class="section-icon" /> Dynamic/Generated (from XML CURL)
+                Written by CallSign when asked
               </div>
               
               <div 
@@ -72,12 +71,11 @@
                   <CodeIcon class="file-icon dynamic-icon" />
                   <span>{{ gen.name }}</span>
                 </div>
-                <span class="file-badge">Generated</span>
+                
               </div>
               
-              <div class="section-divider"></div>
               <div class="section-label">
-                <HardDriveIcon class="section-icon" /> Static Files (on disk)
+                On disk
               </div>
             </div>
 
@@ -105,8 +103,7 @@
           <div class="file-viewer" v-if="selectedFile">
             <div class="viewer-header" :class="{ dynamic: selectedFile.isDynamic }">
               <div class="viewer-title">
-                <ZapIcon v-if="selectedFile.isDynamic" class="title-icon dynamic" />
-                <FileTextIcon v-else class="title-icon" />
+                <FileTextIcon class="title-icon" />
                 <h4>{{ selectedFile.name }}</h4>
               </div>
               <div class="viewer-actions">
@@ -122,8 +119,7 @@
               </div>
             </div>
             <div v-if="selectedFile.isDynamic" class="viewer-meta">
-              <span class="meta-badge">Live Generated</span>
-              <span class="meta-info">{{ selectedFile.description }}</span>
+                            <span class="meta-info">{{ selectedFile.description }}</span>
             </div>
             <div class="viewer-content" v-if="loadingContent">
               <LoaderIcon class="spin" /> Loading...
@@ -143,7 +139,7 @@ import { ref, computed, inject } from 'vue'
 import { 
   Wrench as WrenchIcon, Folder as FolderIcon, FileText as FileTextIcon,
   ChevronRight as ChevronRightIcon, Copy as CopyIcon, X as XIcon, Loader as LoaderIcon,
-  Zap as ZapIcon, Code as CodeIcon, HardDrive as HardDriveIcon, RefreshCw as RefreshCwIcon
+  Code as CodeIcon, RefreshCw as RefreshCwIcon
 } from 'lucide-vue-next'
 import ConfigDebugger from '@/components/ConfigDebugger.vue'
 import { systemAPI } from '@/services/api'
@@ -389,53 +385,17 @@ const formatSize = (bytes) => {
   max-width: 1400px;
   margin: 0 auto;
 }
-.view-header {
-  margin-bottom: 16px;
-}
-.view-header h2 { margin: 0 0 4px; }
 .text-muted { color: var(--text-muted); font-size: 13px; }
 
 /* Tabs */
-.tab-nav {
-  display: flex;
-  gap: 8px;
-  border-bottom: 1px solid var(--border-color);
-  margin-bottom: 20px;
-}
-.tab-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 16px;
-  border: none;
-  background: none;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-muted);
-  cursor: pointer;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
-  transition: all 0.2s;
-}
-.tab-btn:hover { color: var(--text-main); }
-.tab-btn.active {
-  color: var(--primary-color);
-  border-bottom-color: var(--primary-color);
-}
-.tab-icon { width: 16px; height: 16px; }
-
-.tab-content {
-  background: white;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-}
 
 /* File Browser */
-.file-browser {
-  padding: 16px;
-}
+.file-browser { padding: 16px; border: 1px solid var(--border-color); border-radius: var(--radius-lg); background: var(--bg-card); }
 
+@media (max-width: 768px) {
+  .browser-layout { flex-direction: column; }
+  .file-list.narrow { max-width: none; max-height: 240px; }
+}
 .breadcrumb {
   display: flex;
   align-items: center;
@@ -478,9 +438,8 @@ const formatSize = (bytes) => {
   justify-content: space-between;
   padding: 8px 12px;
   background: var(--bg-app);
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--text-muted);
   border-bottom: 1px solid var(--border-color);
   position: sticky;
@@ -490,27 +449,23 @@ const formatSize = (bytes) => {
 
 /* Dynamic Section */
 .dynamic-section {
-  background: #fefce8;
-  border-bottom: 1px solid #fef08a;
+  border-bottom: 1px solid var(--border-color);
 }
 .section-label {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 8px 12px;
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: #92400e;
-  background: #fef9c3;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  background: var(--bg-muted);
 }
 .section-label:last-of-type {
   background: var(--bg-app);
   color: var(--text-muted);
   border-top: 1px solid var(--border-color);
 }
-.section-icon { width: 12px; height: 12px; }
-.section-divider { height: 8px; background: white; }
 
 .file-item {
   display: flex;
@@ -523,11 +478,8 @@ const formatSize = (bytes) => {
   transition: background 0.15s;
 }
 .file-item:hover { background: var(--bg-app); }
-.file-item.selected { background: #e0e7ff; }
+.file-item.selected { background: var(--primary-subtle); }
 .file-item.directory { font-weight: 500; }
-.file-item.dynamic { background: #fffbeb; }
-.file-item.dynamic:hover { background: #fef3c7; }
-.file-item.dynamic.selected { background: #fde68a; }
 
 .file-name {
   display: flex;
@@ -541,19 +493,8 @@ const formatSize = (bytes) => {
   text-overflow: ellipsis;
 }
 .file-icon { width: 16px; height: 16px; color: var(--text-muted); flex-shrink: 0; }
-.file-icon.folder { color: #f59e0b; }
-.file-icon.dynamic-icon { color: #d97706; }
 
 .file-size { font-size: 11px; color: var(--text-muted); flex-shrink: 0; }
-.file-badge {
-  font-size: 9px;
-  font-weight: 700;
-  text-transform: uppercase;
-  padding: 2px 6px;
-  background: #fef08a;
-  color: #92400e;
-  border-radius: 4px;
-}
 
 .loading-state, .empty-state {
   padding: 24px;
@@ -583,7 +524,6 @@ const formatSize = (bytes) => {
   background: #252526;
   border-bottom: 1px solid #333;
 }
-.viewer-header.dynamic { background: #78350f; }
 
 .viewer-title {
   display: flex;
@@ -591,7 +531,6 @@ const formatSize = (bytes) => {
   gap: 8px;
 }
 .title-icon { width: 14px; height: 14px; color: #aaa; }
-.title-icon.dynamic { color: #fbbf24; }
 .viewer-header h4 {
   margin: 0;
   font-size: 12px;
@@ -605,18 +544,10 @@ const formatSize = (bytes) => {
   align-items: center;
   gap: 8px;
   padding: 6px 12px;
-  background: #fef9c3;
-  border-bottom: 1px solid #fef08a;
-  font-size: 11px;
+  border-bottom: 1px solid var(--border-color);
+  font-size: 13px;
 }
-.meta-badge {
-  padding: 2px 6px;
-  background: #fde68a;
-  color: #92400e;
-  border-radius: 4px;
-  font-weight: 600;
-}
-.meta-info { color: #78350f; }
+.meta-info { color: var(--text-secondary); }
 
 .viewer-content {
   flex: 1;
@@ -629,14 +560,5 @@ const formatSize = (bytes) => {
   line-height: 1.6;
 }
 .viewer-content pre { margin: 0; white-space: pre-wrap; word-break: break-all; }
-
-.btn-icon {
-  background: none;
-  border: none;
-  cursor: pointer;
-  color: #aaa;
-  padding: 4px;
-}
-.btn-icon:hover { color: #fff; }
 .icon-sm { width: 14px; height: 14px; }
 </style>

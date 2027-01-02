@@ -1,9 +1,8 @@
 # CallSign PBX — Screenshot Tour
 
 A walk through the three portals. Every screen below was captured from a
-development build with a fictional demo tenant ("Harbour Dental Group"), so
-names, numbers and call records are sample data. Menus and a few pages have
-moved on since some of them were taken.
+test installation with a made-up tenant ("Lakeside Clinic"), so names, numbers
+and call records are sample data. Taken on 1 January 2027.
 
 - [Sign in](#sign-in)
 - [User portal](#user-portal)
@@ -43,6 +42,16 @@ and a picker for which device (browser, desk phone or app) places the call.
 
 ![Softphone](screenshots/portal-softphone.png)
 
+On a call: mute, hold, transfer, keypad and record.
+
+![Softphone on a call](screenshots/portal-softphone-call.png)
+
+The same portal on a phone, where it can be installed as an app.
+
+| Dialling | On a call |
+|---|---|
+| <img src="screenshots/portal-softphone-phone.png" alt="Softphone on a phone" width="300"> | <img src="screenshots/portal-softphone-call-phone.png" alt="On a call, on a phone" width="300"> |
+
 ### Voicemail
 
 Messages with caller, number and transcription, split into new and saved.
@@ -57,9 +66,9 @@ Messages with caller, number and transcription, split into new and saved.
 
 ### Conferences, greetings and settings
 
-| My conferences | Voicemail greetings (text-to-speech or recorded) |
+| Conferences | Voicemail greetings (text-to-speech or recorded) |
 |---|---|
-| ![My conferences](screenshots/portal-conferences.png) | ![Voicemail greetings](screenshots/portal-greetings.png) |
+| ![Conferences](screenshots/portal-conferences.png) | ![Voicemail greetings](screenshots/portal-greetings.png) |
 
 ![User settings](screenshots/portal-settings.png)
 
@@ -105,9 +114,9 @@ number at once or for one number or item.
 |---|---|
 | ![Call flows for all numbers](screenshots/tenant-call-flows.png) | ![Call flow of one number](screenshots/tenant-call-flows-number.png) |
 
-| Routing debugger | Call block |
+| Dial plan viewer | Call block |
 |---|---|
-| ![Routing debugger](screenshots/tenant-routing-debug.png) | ![Call block](screenshots/tenant-call-block.png) |
+| ![Dial plan viewer](screenshots/tenant-routing-debug.png) | ![Call block](screenshots/tenant-call-block.png) |
 
 | Time conditions |
 |---|
@@ -143,7 +152,7 @@ Wake-up, reminder and check-in calls that ring once, daily or on weekdays.
 
 ![Scheduled calls](screenshots/tenant-wake-up-calls.png)
 
-![Schedule a wake-up call](screenshots/tenant-wake-up-call-form.png)
+![Edit a scheduled call](screenshots/tenant-wake-up-call-form.png)
 
 ### Fax
 
@@ -155,9 +164,9 @@ Fax boxes with inbox, sent items, delivery and email-to-fax settings.
 
 ### Voicemail, call history and reports
 
-| Voicemail manager | Call detail records |
+| Voicemail | Call history |
 |---|---|
-| ![Voicemail manager](screenshots/tenant-voicemail.png) | ![Call detail records](screenshots/tenant-cdr.png) |
+| ![Voicemail boxes](screenshots/tenant-voicemail.png) | ![Call history](screenshots/tenant-cdr.png) |
 
 ![Reports and analytics](screenshots/tenant-reports.png)
 
@@ -185,11 +194,11 @@ The operator's view across every tenant and the FreeSWITCH infrastructure.
 
 ### Infrastructure
 
-| Infrastructure | SIP profiles |
+| Servers | SIP profiles |
 |---|---|
-| ![Infrastructure](screenshots/system-infrastructure.png) | ![SIP profiles](screenshots/system-sip-profiles.png) |
+| ![Servers](screenshots/system-infrastructure.png) | ![SIP profiles](screenshots/system-sip-profiles.png) |
 
-| Trunks | System routing and number pool |
+| Trunks | System routing, outbound |
 |---|---|
 | ![Trunks](screenshots/system-trunks.png) | ![System routing](screenshots/system-routing.png) |
 
@@ -199,9 +208,9 @@ The operator's view across every tenant and the FreeSWITCH infrastructure.
 
 ### Devices, media, security and settings
 
-| Provisioning templates | Audio: system prompts |
+| Device templates | Audio: system prompts |
 |---|---|
-| ![Provisioning templates](screenshots/system-provisioning-templates.png) | ![Audio, system prompts](screenshots/system-sounds.png) |
+| ![Device templates](screenshots/system-provisioning-templates.png) | ![Audio, system prompts](screenshots/system-sounds.png) |
 
 | Security (fail2ban and banned IPs) | Global settings |
 |---|---|

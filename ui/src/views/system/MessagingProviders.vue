@@ -41,7 +41,7 @@
         </div>
         <button class="mc-link" @click="secret = null">I've saved it</button>
       </div>
-      <p v-if="loaded && !connectors.length" class="mc-empty">
+      <p v-if="loaded && !connectors.length" class="empty-state card-empty">
         No connectors yet. Add one with your carrier account's API key, then point the carrier's webhooks at the URLs it shows.
       </p>
       <article v-for="c in connectors" :key="c.id" class="mc-card" :class="{ off: !c.enabled }">
@@ -95,11 +95,11 @@
 
     <!-- NUMBERS -->
     <section v-else>
-      <p v-if="loaded && !numbers.length" class="mc-empty">
+      <p v-if="loaded && !numbers.length" class="empty-state card-empty">
         No numbers yet. Add the numbers your carrier account holds and give each to a tenant. The tenant's DID is created
         or updated to text through the number's connector.
       </p>
-      <table v-else-if="numbers.length" class="mc-table">
+      <table v-stack v-else-if="numbers.length" class="mc-table">
         <thead>
           <tr><th>Number</th><th>Connector</th><th>Tenant</th><th>Texting</th><th><span class="sr-only">Actions</span></th></tr>
         </thead>
@@ -237,7 +237,7 @@
           <p class="text-sm text-muted mc-req-note">The last 100 sends and webhooks, newest first. Message text isn't kept.</p>
           <p v-if="requests.error" class="ff-error" role="alert">{{ requests.error }}</p>
           <p v-else-if="!requests.rows.length" class="mc-empty">{{ requests.loading ? 'Loading…' : 'No requests yet.' }}</p>
-          <table v-else class="mc-table mc-req-table">
+          <table v-stack v-else class="mc-table mc-req-table">
             <thead><tr><th>When</th><th>What</th><th>Numbers</th><th>Result</th></tr></thead>
             <tbody>
               <tr v-for="r in requests.rows" :key="r.id">
@@ -495,14 +495,6 @@ const removeNumber = async (n) => {
 .mc .view-header { margin-bottom: 0; }
 .modal-body { display: flex; flex-direction: column; gap: var(--spacing-4); }
 .modal-body .form-check + .form-check { margin-top: calc(-1 * var(--spacing-2)); }
-.tabs { display: flex; gap: var(--spacing-1); border-bottom: 1px solid var(--border-light); }
-.tab {
-  display: inline-flex; align-items: center; gap: var(--spacing-2);
-  padding: var(--spacing-2) var(--spacing-4); border: 0; background: none; cursor: pointer;
-  color: var(--text-secondary); font-weight: var(--font-medium); border-bottom: 2px solid transparent; margin-bottom: -1px;
-}
-.tab.active { color: var(--text-primary); border-bottom-color: var(--primary); }
-.tab-icon { width: 16px; height: 16px; }
 .mc-error { padding: var(--spacing-3) var(--spacing-4); border-radius: var(--radius-md); background: var(--status-bad-bg); color: var(--status-bad); }
 .mc-empty { padding: var(--spacing-8) var(--spacing-4); text-align: center; color: var(--text-secondary); max-width: 60ch; margin: 0 auto; }
 .mc-card {
@@ -526,9 +518,7 @@ const removeNumber = async (n) => {
 .mc-danger { color: var(--status-bad); }
 .mc-note { margin: var(--spacing-3) 0 0; max-width: 75ch; }
 .mc-table { width: 100%; border-collapse: collapse; background: var(--bg-card); border: 1px solid var(--border-light); border-radius: var(--radius-lg); overflow: hidden; }
-.mc-table th { text-align: left; font-size: var(--text-sm); font-weight: var(--font-medium); color: var(--text-secondary); padding: var(--spacing-3) var(--spacing-4); border-bottom: 1px solid var(--border-light); }
-.mc-table td { padding: var(--spacing-3) var(--spacing-4); border-bottom: 1px solid var(--border-light); vertical-align: middle; }
-.mc-table tr:last-child td { border-bottom: 0; }
+.mc-table td { vertical-align: middle; }
 .mc-more { display: flex; flex-direction: column; gap: var(--spacing-3); }
 .mc-more[open] { gap: var(--spacing-4); }
 .mc-more summary { cursor: pointer; color: var(--text-secondary); font-size: var(--text-sm); }
@@ -544,7 +534,7 @@ const removeNumber = async (n) => {
 .mc-seg-btn { border: 0; background: var(--bg-card); padding: var(--spacing-1) var(--spacing-3); font-size: var(--text-sm); color: var(--text-secondary); cursor: pointer; }
 .mc-seg-btn + .mc-seg-btn { border-left: 1px solid var(--border-light); }
 .mc-seg-btn[aria-pressed="true"] { background: var(--primary); color: var(--text-on-primary, #fff); }
-.mc-req-table td { font-size: var(--text-sm); vertical-align: top; }
+.mc-req-table td { vertical-align: top; }
 .mc-nowrap { white-space: nowrap; }
 .mc-nums code { font-size: var(--text-sm); }
 .mc-req-detail { margin-left: var(--spacing-2); overflow-wrap: anywhere; }

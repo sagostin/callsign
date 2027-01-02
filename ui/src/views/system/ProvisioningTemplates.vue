@@ -3,7 +3,6 @@
     <div class="view-header">
       <div class="header-content">
         <h2>Device Templates</h2>
-        <p class="text-muted text-sm">Manage master provisioning templates organized by manufacturer and model.</p>
       </div>
       <div class="header-actions">
         <button class="btn-secondary" @click="showMfgModal = true">
@@ -18,21 +17,6 @@
       </div>
     </div>
 
-    <!-- Stats -->
-    <div class="stats-row">
-      <div class="stat-card">
-        <div class="stat-value">{{ manufacturers.length }}</div>
-        <div class="stat-label">Manufacturers</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-value">{{ allTemplates.length }}</div>
-        <div class="stat-label">Templates</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-value">{{ totalModels }}</div>
-        <div class="stat-label">Device Models</div>
-      </div>
-    </div>
 
     <!-- Manufacturer Tabs -->
     <div class="manufacturer-tabs">
@@ -98,7 +82,7 @@
 
       <!-- Single Manufacturer View -->
       <div v-else class="single-manufacturer">
-        <div class="search-bar">
+        <div class="search-box">
           <SearchIcon class="search-icon" />
           <input aria-label="Search models" v-model="searchQuery" placeholder="Search models..." class="search-input">
         </div>
@@ -166,14 +150,14 @@
             <div class="editor-main">
               <div class="code-header">
                 <span>Configuration Template</span>
-                <select v-model="form.format" class="format-select">
+                <select v-model="form.format" class="input-field format-select" aria-label="Format">
                   <option value="cfg">CFG</option>
                   <option value="xml">XML</option>
                   <option value="json">JSON</option>
                   <option value="txt">TXT</option>
                 </select>
               </div>
-              <textarea v-model="form.content" class="code-editor" spellcheck="false" placeholder="# Enter configuration..."></textarea>
+              <textarea v-model="form.content" class="code-editor" aria-label="Configuration template" spellcheck="false" placeholder="The file the phone fetches"></textarea>
             </div>
           </div>
         </div>
@@ -204,7 +188,7 @@
     <div v-if="showMfgModal" class="modal-overlay" @click.self="showMfgModal = false">
       <div class="modal-card mfg-modal">
         <div class="modal-header">
-          <h3>Manage Manufacturers</h3>
+          <h3>Manufacturers</h3>
           <button aria-label="Close" class="close-btn" @click="showMfgModal = false">×</button>
         </div>
         <div class="modal-body">
@@ -269,12 +253,7 @@
 import TemplateVariables from '@/components/devices/TemplateVariables.vue'
 import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
-import { 
-  Plus as PlusIcon, Code as CodeIcon, Search as SearchIcon,
-  Edit as EditIcon, Copy as CopyIcon, Trash2 as TrashIcon,
-  ChevronDown as ChevronDownIcon, Users as TenantsIcon, Calendar as CalendarIcon,
-  Monitor, Smartphone, Server as ServerIcon, Check as CheckIcon, X as XIcon
-} from 'lucide-vue-next'
+import { Plus as PlusIcon, Code as CodeIcon, Search as SearchIcon, Edit as EditIcon, Copy as CopyIcon, Trash2 as TrashIcon, ChevronDown as ChevronDownIcon, Users as TenantsIcon, Calendar as CalendarIcon, Monitor, Server as ServerIcon, Check as CheckIcon, X as XIcon } from 'lucide-vue-next'
 import { systemAPI } from '@/services/api'
 
 const toast = inject('toast')
@@ -448,9 +427,6 @@ const manufacturersWithTemplates = computed(() => {
   return manufacturers.value.filter(m => allTemplates.value.some(t => t.manufacturer === m.id))
 })
 
-const totalModels = computed(() => {
-  return [...new Set(allTemplates.value.map(t => t.model))].length
-})
 
 const filteredTemplates = computed(() => {
   let templates = allTemplates.value
@@ -555,22 +531,10 @@ const deleteTemplate = async (template) => {
 
 <style scoped>
 .templates-page { padding: 0; }
-.view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
-.header-content h2 { margin: 0 0 4px; }
-.header-actions { display: flex; gap: 8px; }
-.btn-primary, .btn-secondary { display: flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; border: none; }
-.btn-primary { background: var(--primary-color); color: white; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); }
-.btn-icon { width: 14px; height: 14px; }
-
-.stats-row { display: flex; gap: 16px; margin-bottom: 20px; }
-.stat-card { flex: 1; background: white; border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; text-align: center; }
-.stat-value { font-size: 28px; font-weight: 700; color: var(--text-primary); }
-.stat-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; margin-top: 4px; }
 
 /* Manufacturer Tabs */
 .manufacturer-tabs { display: flex; gap: 4px; margin-bottom: 20px; overflow-x: auto; padding-bottom: 4px; }
-.mfg-tab { display: flex; align-items: center; gap: 6px; padding: 10px 16px; background: white; border: 1px solid var(--border-color); border-radius: 8px; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; transition: all 0.2s; }
+.mfg-tab { display: flex; align-items: center; gap: 6px; padding: 10px 16px; background: white; border: 1px solid var(--border-color); border-radius: 8px; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; transition: var(--transition-colors); }
 .mfg-tab:hover { border-color: var(--primary-color); }
 .mfg-tab.active { background: var(--primary-color); color: white; border-color: var(--primary-color); }
 .mfg-logo { width: 16px; height: 16px; object-fit: contain; }
@@ -606,49 +570,32 @@ const deleteTemplate = async (template) => {
 .card-meta span { display: flex; align-items: center; gap: 4px; }
 .card-meta svg { width: 12px; height: 12px; }
 .card-actions { display: flex; gap: 8px; padding: 10px 14px; background: white; border-top: 1px solid var(--border-color); }
-.btn-sm { display: flex; align-items: center; gap: 4px; padding: 6px 10px; background: white; border: 1px solid var(--border-color); border-radius: 4px; font-size: 11px; cursor: pointer; }
-.btn-sm:hover { border-color: var(--primary-color); color: var(--primary-color); }
-.btn-sm.danger:hover { border-color: #ef4444; color: #ef4444; }
 .btn-sm svg { width: 12px; height: 12px; }
 
 /* Single Manufacturer View */
 .single-manufacturer { padding: 20px; }
-.search-bar { display: flex; align-items: center; gap: 8px; background: #f8fafc; padding: 10px 14px; border-radius: 8px; margin-bottom: 20px; }
-.search-icon { width: 16px; height: 16px; color: var(--text-muted); }
-.search-input { border: none; background: none; flex: 1; font-size: 13px; outline: none; }
 
 /* Modal */
-.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 100; display: flex; align-items: center; justify-content: center; }
-.modal-card { background: white; border-radius: 12px; width: 90%; max-width: 500px; max-height: 85vh; overflow: hidden; display: flex; flex-direction: column; }
+.modal-card { width: 90%; max-width: 500px; display: flex; flex-direction: column; }
 .modal-card.large { max-width: 900px; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { margin: 0; font-size: 16px; }
-.close-btn { width: 28px; height: 28px; border: none; background: #f1f5f9; border-radius: 6px; font-size: 18px; cursor: pointer; }
-.modal-body { padding: 20px; overflow-y: auto; flex: 1; }
-.modal-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
 
 /* Editor Layout */
 .editor-layout { display: grid; grid-template-columns: 240px 1fr; gap: 20px; min-height: 400px; }
 .editor-sidebar { display: flex; flex-direction: column; gap: 16px; }
-.form-group { display: flex; flex-direction: column; gap: 6px; }
-.form-group label { font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--text-muted); }
-.input-field { padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 13px; }
-.input-field.code { font-family: monospace; }
 .divider { border-top: 1px solid var(--border-color); margin: 8px 0; }
-.variables-hint h5 { font-size: 11px; text-transform: uppercase; color: var(--text-muted); margin: 0 0 8px; }
+.variables-hint h5 { font-size: 12px; color: var(--text-muted); margin: 0 0 8px; }
 .vars-all { margin-top: 8px; padding: 0; border: none; background: none; color: var(--primary-color); font-size: 12px; font-weight: 500; cursor: pointer; }
 .var-list { display: flex; flex-direction: column; gap: 4px; }
 .var-list code { overflow-wrap: anywhere; font-size: 11px; background: #f1f5f9; padding: 4px 8px; border-radius: 4px; }
 .editor-main { display: flex; flex-direction: column; border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; }
 .code-header { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #1e293b; color: white; font-size: 12px; }
-.format-select { background: #334155; color: white; border: none; border-radius: 4px; padding: 4px 8px; font-size: 11px; }
 .code-editor { flex: 1; padding: 12px; font-family: monospace; font-size: 12px; border: none; resize: none; background: #1e293b; color: #e2e8f0; min-height: 300px; }
 .code-editor::placeholder { color: #64748b; }
 
 /* Variables Modal */
 
 /* Transitions */
-.slide-enter-active, .slide-leave-active { transition: all 0.3s ease; }
+.slide-enter-active, .slide-leave-active { transition: opacity 150ms, transform 150ms; }
 .slide-enter-from, .slide-leave-to { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; }
 
 /* Manufacturer Modal */
@@ -678,20 +625,6 @@ const deleteTemplate = async (template) => {
 .mfg-info strong { font-size: 13px; display: block; }
 .mfg-code { font-size: 11px; color: var(--text-muted); font-family: monospace; }
 .mfg-actions { display: flex; gap: 4px; }
-.btn-icon-sm { 
-  width: 28px; 
-  height: 28px; 
-  border: 1px solid var(--border-color); 
-  background: white; 
-  border-radius: 6px; 
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.btn-icon-sm:hover { background: var(--bg-app); }
-.btn-icon-sm.danger:hover { background: #fee2e2; color: #dc2626; border-color: #fecaca; }
-.btn-icon-sm:disabled { opacity: 0.4; cursor: not-allowed; }
 .icon-xs { width: 14px; height: 14px; }
 .empty-mfg { 
   text-align: center; 
@@ -708,17 +641,6 @@ const deleteTemplate = async (template) => {
   border-color: #fde68a;
 }
 .mfg-name-input { flex: 1; }
-.btn-sm {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 10px;
-  border: 1px solid var(--border-color);
-  background: white;
-  border-radius: 6px;
-  font-size: 12px;
-  cursor: pointer;
-}
 .btn-sm.btn-primary {
   background: var(--primary-color);
   border-color: var(--primary-color);
@@ -726,11 +648,7 @@ const deleteTemplate = async (template) => {
 }
 
 @media (max-width: 768px) {
-  .header-actions { flex-wrap: wrap; }
   .manufacturer-tabs { flex-wrap: wrap; overflow-x: visible; }
-  .stats-row { gap: 8px; }
-  .stat-card { flex-direction: column; gap: 2px; padding: 12px 6px; min-width: 0; }
-  .stat-label { font-size: 10px; margin: 0; }
   .single-manufacturer { padding: 12px; }
   .model-grid, .model-grid.large { grid-template-columns: 1fr; }
   .editor-layout { grid-template-columns: minmax(0, 1fr); }

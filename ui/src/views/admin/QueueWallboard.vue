@@ -24,22 +24,22 @@
     <p v-if="!loaded && !failed" class="text-muted">Loading…</p>
 
     <template v-if="loaded">
-      <div class="totals">
-        <div class="total" :class="{ warn: waitingCount > 0 }">
-          <span class="total-value">{{ board.live ? waitingCount : '–' }}</span>
-          <span class="total-label">Waiting</span>
+      <div class="stats-row totals">
+        <div class="stat-card total" :class="{ warn: waitingCount > 0 }">
+          <span class="stat-value">{{ board.live ? waitingCount : '–' }}</span>
+          <span class="stat-label">Waiting</span>
         </div>
-        <div class="total" :class="{ warn: waitingCount > 0 }">
-          <span class="total-value">{{ board.live ? clock(longestWait) : '–' }}</span>
-          <span class="total-label">Longest wait</span>
+        <div class="stat-card total" :class="{ warn: waitingCount > 0 }">
+          <span class="stat-value">{{ board.live ? clock(longestWait) : '–' }}</span>
+          <span class="stat-label">Longest wait</span>
         </div>
-        <div class="total">
-          <span class="total-value">{{ board.live ? `${readyCount}/${signedInCount}` : '–' }}</span>
-          <span class="total-label">Agents ready</span>
+        <div class="stat-card total">
+          <span class="stat-value">{{ board.live ? `${readyCount}/${signedInCount}` : '–' }}</span>
+          <span class="stat-label">Agents ready</span>
         </div>
-        <div class="total">
-          <span class="total-value">{{ openCallbacks.length }}</span>
-          <span class="total-label">Callbacks to make</span>
+        <div class="stat-card total">
+          <span class="stat-value">{{ openCallbacks.length }}</span>
+          <span class="stat-label">Callbacks to make</span>
         </div>
       </div>
 
@@ -106,7 +106,7 @@
           <span class="text-muted text-sm">Open ones, and those that ended in the last day.</span>
         </header>
         <div class="table-wrap">
-          <table>
+          <table v-stack>
             <thead>
               <tr><th>Caller</th><th>Queue</th><th>Asked</th><th>Status</th><th>Tries</th><th><span class="sr-only">Actions</span></th></tr>
             </thead>
@@ -329,25 +329,16 @@ const toggleFullscreen = () => (fullscreen.value ? document.exitFullscreen() : p
 
 <style scoped>
 .wallboard:fullscreen { background: var(--bg-app); padding: var(--spacing-xl); overflow-y: auto; font-size: 1.15rem; }
-
-.view-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--spacing-md); margin-bottom: var(--spacing-lg); }
-.view-header h2 { margin: 0 0 4px; }
-.header-actions { display: flex; align-items: center; gap: var(--spacing-sm); }
-.queue-picker { min-width: 180px; max-width: 100%; padding: 8px 12px; font: inherit; font-size: var(--text-sm); color: var(--text-primary); background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
-.queue-picker:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
+.queue-picker { min-width: 180px; max-width: 100%; }
 .icon { width: 16px; height: 16px; flex-shrink: 0; }
 
 .notice { display: flex; align-items: center; gap: var(--spacing-sm); padding: var(--spacing-3) var(--spacing-md); margin-bottom: var(--spacing-lg); background: var(--status-warn-bg); color: var(--status-warn); border-radius: var(--radius-md); font-size: var(--text-sm); }
 
-.totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--spacing-md); margin-bottom: var(--spacing-lg); }
-.total { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: var(--spacing-md); }
-.total.warn { background: var(--status-warn-subtle); border-color: var(--status-warn); }
-.total-value { display: block; font-size: var(--text-4xl); font-weight: var(--font-bold); line-height: var(--leading-tight); color: var(--text-primary); font-variant-numeric: tabular-nums; }
-.total.warn .total-value { color: var(--status-warn); }
-.total-label { font-size: var(--text-sm); color: var(--text-muted); }
+.totals .stat-value { font-size: 28px; line-height: 36px; }
+.total.warn .stat-value { color: var(--status-warn); }
 
 .card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); margin-bottom: var(--spacing-lg); overflow: hidden; }
-.card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--spacing-sm); padding: var(--spacing-3) var(--spacing-lg); border-bottom: 1px solid var(--border-color); background: var(--bg-hover); }
+.card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--spacing-sm); padding: var(--spacing-3) var(--spacing-lg); border-bottom: 1px solid var(--border-color); }
 .card-head h3 { margin: 0; font-size: var(--text-base); color: var(--text-primary); }
 .ext { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); }
 .spacer { flex: 1; }
@@ -365,7 +356,6 @@ const toggleFullscreen = () => (fullscreen.value ? document.exitFullscreen() : p
 .sub { display: block; font-size: var(--text-xs); color: var(--text-muted); }
 .time { min-width: 5.5em; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-secondary); white-space: nowrap; }
 .act { min-width: 78px; text-align: right; }
-.btn-small { padding: 4px 10px; font-size: var(--text-xs); }
 
 .state { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); font-weight: var(--font-medium); white-space: nowrap; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
@@ -374,12 +364,9 @@ const toggleFullscreen = () => (fullscreen.value ? document.exitFullscreen() : p
 .info { color: var(--status-info); }
 .bad { color: var(--status-bad); }
 .off { color: var(--status-neutral); }
-.dim .who strong, .dim td { color: var(--text-muted); }
-
-.table-wrap { overflow-x: auto; }
+.dim .who strong { color: var(--text-muted); }
 table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-th { text-align: left; padding: var(--spacing-sm) var(--spacing-md); font-size: var(--text-xs); font-weight: var(--font-semibold); color: var(--text-muted); border-bottom: 1px solid var(--border-color); }
-td { padding: var(--spacing-3) var(--spacing-md); border-top: 1px solid var(--border-light); vertical-align: middle; }
+td { vertical-align: middle; }
 th:first-child, td:first-child { padding-left: var(--spacing-lg); }
 .nowrap { white-space: nowrap; }
 .right { text-align: right; }

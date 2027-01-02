@@ -472,20 +472,12 @@ watch(() => route.fullPath, () => {
   height: 100%;
   padding: 0 var(--spacing-5);
   background: var(--bg-header);
-  border-bottom: 1px solid var(--border-color);
   position: relative;
   gap: var(--spacing-4);
 }
 
-.topbar.system { 
-  background: linear-gradient(90deg, var(--system-admin-bg) 0%, var(--bg-header) 50%); 
-}
 
-.topbar.admin { 
-  background: linear-gradient(90deg, var(--tenant-admin-bg) 0%, var(--bg-header) 50%); 
-}
 
-/* Impersonation Banner */
 /* Left Section */
 .topbar-left { 
   display: flex; 
@@ -499,13 +491,14 @@ watch(() => route.fullPath, () => {
   display: flex;
   align-items: center;
   gap: var(--spacing-2);
-  background: var(--bg-hover);
+  background: var(--bg-muted);
   border: 1px solid transparent;
-  border-radius: var(--radius-lg);
-  padding: var(--spacing-2) var(--spacing-3);
+  border-radius: var(--radius-sm);
+  height: 36px;
+  padding: 0 var(--spacing-2-5);
   width: 260px;
   max-width: 100%;
-  transition: all var(--transition-fast);
+  transition: var(--transition-colors);
 }
 
 .search-bar:focus-within,
@@ -514,13 +507,6 @@ watch(() => route.fullPath, () => {
   border-color: var(--border-color);
   width: 320px;
   box-shadow: var(--shadow-sm);
-}
-
-.search-icon { 
-  width: 16px; 
-  height: 16px; 
-  color: var(--text-muted); 
-  flex-shrink: 0; 
 }
 
 .search-bar input {
@@ -561,14 +547,14 @@ watch(() => route.fullPath, () => {
   display: inline-flex;
   align-items: center;
   gap: var(--spacing-1);
-  height: 32px;
+  height: 36px;
   padding: 0 var(--spacing-2-5);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
   background: var(--bg-card);
   color: var(--text-secondary);
-  font-size: var(--text-xs);
-  font-weight: var(--font-semibold);
+  font-size: 13px;
+  font-weight: var(--font-medium);
   cursor: pointer;
   transition: background var(--transition-fast), color var(--transition-fast);
 }
@@ -592,13 +578,14 @@ watch(() => route.fullPath, () => {
   display: flex;
   align-items: center;
   gap: var(--spacing-2);
-  padding: var(--spacing-1) var(--spacing-3) var(--spacing-1) var(--spacing-2);
+  height: 36px;
+  padding: 0 var(--spacing-2);
   background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
   position: relative;
   min-width: 160px;
-  transition: all var(--transition-fast);
+  transition: var(--transition-colors);
 }
 
 .tenant-selector:hover {
@@ -612,10 +599,10 @@ watch(() => route.fullPath, () => {
 }
 
 .tenant-badge {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   background: var(--tenant-admin-bg);
-  border-radius: var(--radius-md);
+  border-radius: 5px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -682,7 +669,7 @@ watch(() => route.fullPath, () => {
   border-radius: var(--radius-md);
   cursor: pointer;
   color: var(--text-secondary);
-  transition: all var(--transition-fast);
+  transition: var(--transition-colors);
 }
 
 .action-btn:hover { 
@@ -719,7 +706,7 @@ watch(() => route.fullPath, () => {
   border-radius: var(--radius-md);
   cursor: pointer;
   color: var(--text-secondary);
-  transition: all var(--transition-fast);
+  transition: var(--transition-colors);
   font-size: var(--text-xs);
   font-weight: var(--font-medium);
 }
@@ -764,7 +751,7 @@ watch(() => route.fullPath, () => {
   padding: var(--spacing-1) var(--spacing-2);
   border-radius: var(--radius-lg);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: var(--transition-colors);
 }
 
 .user-menu:hover { 
@@ -779,9 +766,10 @@ watch(() => route.fullPath, () => {
 .user-avatar {
   width: 34px;
   height: 34px;
-  background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
-  color: white;
-  border-radius: var(--radius-md);
+  background: var(--bg-muted);
+  border: 1px solid var(--border-color);
+  color: var(--text-main);
+  border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -795,7 +783,6 @@ watch(() => route.fullPath, () => {
   width: 48px; 
   height: 48px; 
   font-size: var(--text-base); 
-  border-radius: var(--radius-lg); 
 }
 
 .status-indicator {
@@ -860,7 +847,7 @@ watch(() => route.fullPath, () => {
   width: 280px;
   background: var(--bg-card);
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-xl);
   z-index: var(--z-dropdown);
   overflow: hidden;
@@ -934,7 +921,7 @@ watch(() => route.fullPath, () => {
 /* Dropdown Animation */
 .dropdown-enter-active,
 .dropdown-leave-active {
-  transition: all var(--transition-fast);
+  transition: opacity 150ms, transform 150ms;
 }
 
 .dropdown-enter-from,
@@ -1148,7 +1135,8 @@ button.user-menu {
 @media (max-width: 480px) {
   .tenant-selector {
     min-width: 0;
-    max-width: 150px;
+    max-width: none;
+    flex: 1;
   }
 
   .exit-scope span {
@@ -1167,6 +1155,11 @@ button.user-menu {
     padding: var(--spacing-1);
   }
   
+  /* The name of the tenant gets the room the search had */
+  .topbar-left { display: none; }
+  .topbar-center { flex: 1; min-width: 0; }
+  .tenant-select { width: 100%; font-size: var(--text-sm); text-overflow: ellipsis; }
+
   /* the bell stays */
   .quick-actions .action-btn {
     display: none;
@@ -1183,40 +1176,10 @@ button.user-menu {
 }
 
 /* Help Modal */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-modal, 1000);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(4px);
-  padding: var(--spacing-4);
-}
 
 .modal-card {
-  background: var(--bg-card);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-xl);
   width: 100%;
   max-width: 400px;
-  overflow: hidden;
-}
-
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: var(--spacing-4);
-  border-bottom: 1px solid var(--border-color);
-}
-
-.modal-header h2 {
-  margin: 0;
-  font-size: var(--text-lg);
-  font-weight: var(--font-bold);
-  color: var(--text-primary);
 }
 
 .modal-close-btn {
@@ -1230,16 +1193,12 @@ button.user-menu {
   border-radius: var(--radius-md);
   color: var(--text-muted);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: var(--transition-colors);
 }
 
 .modal-close-btn:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
-}
-
-.modal-body {
-  padding: var(--spacing-4);
 }
 
 /* Quick Add Panel */
@@ -1257,7 +1216,7 @@ button.user-menu {
   width: 280px;
   background: var(--bg-card);
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-xl);
   overflow: hidden;
 }
@@ -1296,7 +1255,7 @@ button.user-menu {
   font-size: var(--text-sm);
   text-align: left;
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: var(--transition-colors);
   width: 100%;
 }
 
@@ -1314,7 +1273,7 @@ button.user-menu {
 /* Modal Transitions */
 .modal-enter-active,
 .modal-leave-active {
-  transition: all var(--transition-fast);
+  transition: opacity 150ms, transform 150ms;
 }
 
 .modal-enter-from,
@@ -1330,7 +1289,7 @@ button.user-menu {
 /* Panel Transitions */
 .panel-enter-active,
 .panel-leave-active {
-  transition: all var(--transition-fast);
+  transition: opacity 150ms, transform 150ms;
 }
 
 .panel-enter-from,

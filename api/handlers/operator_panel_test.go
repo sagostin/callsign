@@ -59,7 +59,7 @@ func TestOperatorPanelStates(t *testing.T) {
 	for _, c := range calls {
 		list = append(list, fmt.Sprintf("%s %s %s %s>%s %ds", c.UUID, c.Direction, c.State, c.CallerNumber, c.Destination, c.Seconds))
 	}
-	if s, w := strings.Join(list, "\n"), "a internal ringing num-a>dialled 65s\nc inbound onhold num-c>dialled 65s\nf outbound active num-f>dialled 65s"; s != w {
+	if s, w := strings.Join(list, "\n"), "a internal ringing 1001>dialled 65s\nc inbound onhold num-c>dialled 65s\nf outbound active 1007>dialled 65s"; s != w {
 		t.Errorf("calls:\n%s\nwant:\n%s", s, w)
 	}
 

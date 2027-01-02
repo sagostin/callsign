@@ -2,10 +2,13 @@
   <aside class="sidebar" :class="{ collapsed: isCollapsed }">
     <!-- Brand Area -->
     <div class="brand-area">
-      <div class="logo-box">
+      <div class="logo-box" :title="isCollapsed ? modeLabel : undefined">
         <span class="logo-text">C</span>
       </div>
-      <span class="brand-title" v-if="!isCollapsed">Callsign</span>
+      <div class="brand-name" v-if="!isCollapsed">
+        <span class="brand-title">CallSign</span>
+        <span class="brand-mode" :class="mode">{{ modeLabel }}</span>
+      </div>
       <button 
         v-if="!isMobile"
         class="collapse-btn" 
@@ -18,15 +21,6 @@
       </button>
     </div>
 
-    <!-- Mode Indicator -->
-    <div class="mode-badge" :class="mode" v-if="!isCollapsed">
-      <component :is="modeIcon" class="mode-icon" />
-      <span>{{ modeLabel }}</span>
-    </div>
-    <div class="mode-badge-icon" :class="mode" v-else>
-      <component :is="modeIcon" class="mode-icon" />
-    </div>
-    
     <!-- Navigation Menu -->
     <nav class="nav-menu" aria-label="Main navigation">
       <div v-for="(group, i) in groups" :key="group.title" class="nav-section">
@@ -67,7 +61,7 @@ import { useAuth } from '../../services/auth'
 import { can, groupName } from '../../services/access'
 import { SYSTEM_MENU, TENANT_MENU } from './menus'
 import {
-  LayoutDashboard, Phone, ArrowLeft as ArrowLeftIcon, ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon, ServerCog as ServerCogIcon
+  ArrowLeft as ArrowLeftIcon, ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon
 } from 'lucide-vue-next'
 
 const props = defineProps({
@@ -136,15 +130,9 @@ function toggle(g) {
 watch(() => route.path, () => { foldedHere.value = '' })
 
 const modeLabel = computed(() => {
-  if (mode.value === 'system') return 'System Admin'
-  if (mode.value === 'admin') return 'Tenant Admin'
-  return 'User Portal'
-})
-
-const modeIcon = computed(() => {
-  if (mode.value === 'system') return ServerCogIcon
-  if (mode.value === 'admin') return LayoutDashboard
-  return Phone
+  if (mode.value === 'system') return 'System admin'
+  if (mode.value === 'admin') return 'Tenant admin'
+  return 'User portal'
 })
 </script>
 
@@ -154,8 +142,7 @@ const modeIcon = computed(() => {
   display: flex;
   flex-direction: column;
   background: var(--bg-sidebar);
-  border-right: 1px solid var(--border-color);
-  width: 260px;
+  width: 100%;
   transition: width var(--transition-slow);
   overflow: hidden;
 }
@@ -182,31 +169,28 @@ const modeIcon = computed(() => {
 }
 
 .logo-box {
-  width: 36px;
-  height: 36px;
-  min-width: 36px;
-  background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  background: var(--primary-color);
   color: white;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-weight: var(--font-bold);
-  font-size: 18px;
-  box-shadow: var(--shadow-sm);
+  font-weight: var(--font-semibold);
+  font-size: 16px;
 }
 
 .logo-text {
   color: #fff;
 }
 
-.brand-title {
-  color: var(--text-primary);
-  font-size: var(--text-lg);
-  font-weight: var(--font-bold);
-  letter-spacing: var(--tracking-tight);
-  white-space: nowrap;
-}
+.brand-name { display: flex; flex-direction: column; min-width: 0; line-height: 18px; white-space: nowrap; }
+.brand-title { color: var(--text-primary); font-size: 15px; font-weight: var(--font-semibold); }
+.brand-mode { color: var(--text-muted); font-size: var(--text-xs); }
+.brand-mode.admin { color: var(--tenant-admin-color); }
+.brand-mode.system { color: var(--system-admin-color); }
 
 .collapse-btn {
   margin-left: auto;
@@ -216,12 +200,12 @@ const modeIcon = computed(() => {
   align-items: center;
   justify-content: center;
   border: none;
-  background: var(--bg-hover);
-  border-radius: var(--radius-md);
+  background: none;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   color: var(--text-muted);
   flex-shrink: 0;
-  transition: all var(--transition-fast);
+  transition: var(--transition-colors);
 }
 
 .collapse-btn:hover { 
@@ -233,57 +217,6 @@ const modeIcon = computed(() => {
   outline: 2px solid var(--primary-color);
   outline-offset: 2px;
 }
-
-/* Mode Badge */
-.mode-badge {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  margin: var(--spacing-3);
-  padding: var(--spacing-2) var(--spacing-3);
-  border-radius: var(--radius-md);
-  font-size: var(--text-xs);
-  font-weight: var(--font-semibold);
-  background: var(--bg-hover);
-  color: var(--text-secondary);
-  transition: all var(--transition-fast);
-}
-
-.mode-badge.user { 
-  background: var(--user-portal-bg); 
-  color: var(--user-portal-color); 
-}
-
-.mode-badge.admin { 
-  background: var(--tenant-admin-bg); 
-  color: var(--tenant-admin-color); 
-}
-
-.mode-badge.system { 
-  background: var(--system-admin-bg); 
-  color: var(--system-admin-color); 
-}
-
-.mode-icon { 
-  width: 16px; 
-  height: 16px; 
-}
-
-.mode-badge-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: var(--spacing-3) auto;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-lg);
-  background: var(--bg-hover);
-  color: var(--text-secondary);
-}
-
-.mode-badge-icon.user { background: var(--user-portal-bg); color: var(--user-portal-color); }
-.mode-badge-icon.admin { background: var(--tenant-admin-bg); color: var(--tenant-admin-color); }
-.mode-badge-icon.system { background: var(--system-admin-bg); color: var(--system-admin-color); }
 
 /* Nav Menu */
 .nav-menu {
@@ -318,12 +251,10 @@ const modeIcon = computed(() => {
 }
 
 .nav-header {
-  font-size: var(--text-xs);
-  font-weight: var(--font-semibold);
+  font-size: 12px;
+  font-weight: 500;
   color: var(--text-muted);
-  padding: var(--spacing-3) var(--spacing-3) var(--spacing-1-5);
-  letter-spacing: var(--tracking-widest);
-  text-transform: uppercase;
+  padding: 10px 10px 4px;
 }
 
 .nav-header.fold {
@@ -331,8 +262,8 @@ const modeIcon = computed(() => {
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  min-height: 36px;
-  padding: var(--spacing-1-5) var(--spacing-3);
+  min-height: 34px;
+  padding: 6px 10px;
   border: none;
   border-radius: var(--radius-md);
   background: none;
@@ -352,16 +283,17 @@ const modeIcon = computed(() => {
 .nav-item {
   display: flex;
   align-items: center;
-  gap: var(--spacing-3);
-  padding: var(--spacing-2) var(--spacing-3);
-  color: var(--text-secondary);
+  gap: 10px;
+  min-height: 34px;
+  padding: 6px 10px;
+  color: var(--text-main);
   font-size: var(--text-sm);
   font-weight: var(--font-medium);
   border-radius: var(--radius-md);
-  transition: all var(--transition-fast);
+  transition: var(--transition-colors);
   text-decoration: none;
   white-space: nowrap;
-  margin-bottom: var(--spacing-0-5);
+  margin-bottom: 1px;
 }
 
 .nav-item:hover {
@@ -373,19 +305,18 @@ const modeIcon = computed(() => {
 .nav-item.is-current {
   background-color: var(--primary-subtle);
   color: var(--primary-color);
-  font-weight: var(--font-semibold);
 }
 
 .nav-item.sub-item {
-  padding-left: var(--spacing-8);
-  font-size: var(--text-xs);
+  padding-left: 37px;
+  font-size: 13px;
 }
 
 .nav-icon { 
-  width: 18px; 
-  height: 18px; 
-  min-width: 18px; 
-  stroke-width: 2px; 
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  stroke-width: 1.75;
 }
 
 .nav-label { 
@@ -394,17 +325,6 @@ const modeIcon = computed(() => {
 
 .portal-link {
   color: var(--text-muted);
-  border: 1px dashed var(--border-color);
-}
-
-.portal-link:hover { 
-  border-color: var(--primary-color); 
-  color: var(--primary-color); 
-}
-
-.portal-link.system { 
-  border-style: solid; 
-  background: var(--bg-hover); 
 }
 
 .arrow-icon { 
@@ -438,17 +358,8 @@ const modeIcon = computed(() => {
     display: block;
   }
   
-  .mode-badge-icon {
-    display: none;
-  }
-  
-  .mode-badge {
-    display: flex;
-    margin: var(--spacing-3);
-  }
-  
   .nav-item {
-    padding: var(--spacing-3);
+    min-height: 42px;
   }
 }
 
@@ -459,11 +370,11 @@ const modeIcon = computed(() => {
   }
   
   .nav-item {
-    padding: var(--spacing-3) var(--spacing-4);
+    padding: 9px 12px;
   }
   
   .nav-item.sub-item {
-    padding-left: var(--spacing-10);
+    padding-left: 40px;
   }
 }
 </style>

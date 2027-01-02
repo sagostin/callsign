@@ -2,7 +2,7 @@
   <FormPage
     :title="isNew ? 'New Ring Group' : 'Edit Ring Group'"
     back-to="/admin/ring-groups"
-    back-label="Back to Ring Groups"
+    back-label="Ring Groups"
     :loading="loading"
     :saving="saving"
     :dirty="dirty"

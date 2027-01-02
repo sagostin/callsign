@@ -1,14 +1,13 @@
 <template>
   <div class="debugger-container">
     <div class="debug-form">
-      <h3>Configuration Inspector</h3>
-      <p class="text-muted text-sm mb-4">Simulate FreeSWITCH XML CURL requests to view generated configuration.</p>
+      <p class="text-muted text-sm lead">Asks CallSign for its settings the way FreeSWITCH does, and shows the answer.</p>
 
       <div class="form-grid">
         <div class="form-group full-width">
           <label for="config-debugger-tenant">Tenant</label>
           <select id="config-debugger-tenant" v-model="selectedTenantId" class="input-field" @change="onTenantChange">
-            <option :value="null">— No Tenant (system-wide) —</option>
+            <option :value="null">None (the whole system)</option>
             <option v-for="t in tenants" :key="t.id" :value="t.id">{{ t.name }} ({{ t.domain }})</option>
           </select>
         </div>
@@ -39,9 +38,9 @@
             </select>
           </div>
           <div class="form-group">
-            <label>Destination Number</label>
+            <label for="config-debugger-number">Number dialled</label>
             <div class="input-group">
-              <input v-model="form.destination_number" class="input-field" placeholder="e.g. 1001" @keyup.enter="runDebug" />
+              <input id="config-debugger-number" v-model="form.destination_number" class="input-field" placeholder="e.g. 1001" @keyup.enter="runDebug" />
             </div>
           </div>
         </template>
@@ -89,8 +88,8 @@
         </template>
 
         <div class="form-group full-width">
-          <button class="btn-primary full-width" @click="runDebug" :disabled="loading">
-             {{ loading ? 'Generating XML...' : 'Inspect Configuration' }}
+          <button class="btn-primary ask" @click="runDebug" :disabled="loading">
+             {{ loading ? 'Asking…' : 'Show the answer' }}
           </button>
         </div>
       </div>
@@ -190,21 +189,17 @@ function copyXML() {
 .debugger-container { display: flex; flex-direction: column; gap: 24px; }
 .debug-form { background: white; padding: 24px; border-radius: var(--radius-md); border: 1px solid var(--border-color); }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; align-items: flex-end; }
-.form-group { display: flex; flex-direction: column; gap: 6px; }
+.ask { align-self: flex-start; justify-self: start; }
 .form-group.full-width { grid-column: 1 / -1; } /* Span all columns */
 .results-panel { background: #1e1e1e; color: #d4d4d4; border-radius: var(--radius-md); overflow: hidden; border: 1px solid var(--border-color); }
 .panel-header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: #252526; border-bottom: 1px solid #333; }
-.panel-header h4 { margin: 0; font-size: 13px; font-weight: 600; color: #fff; text-transform: uppercase; }
+.panel-header h4 { margin: 0; font-size: 13px; font-weight: 500; color: #fff; }
 .xml-viewer { padding: 16px; overflow-x: auto; font-family: 'Fira Code', 'Roboto Mono', monospace; font-size: 13px; line-height: 1.5; }
 pre { margin: 0; }
-.btn-primary { background: var(--primary-color); color: white; border: none; padding: 10px 20px; border-radius: var(--radius-sm); font-weight: 500; cursor: pointer; white-space: nowrap; }
-.btn-primary:disabled { opacity: 0.7; cursor: not-allowed; }
-.btn-icon { background: none; border: none; cursor: pointer; color: #aaa; padding: 4px; }
-.btn-icon:hover { color: white; }
-.input-field { padding: 10px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); width: 100%; }
+.input-field { width: 100%; }
 .text-muted { color: var(--text-muted); }
 .text-sm { font-size: 13px; }
 .mb-4 { margin-bottom: 16px; }
 .icon-sm { width: 16px; height: 16px; }
-.full-width { width: 100%; }
+.debug-form > .text-muted { margin: 0 0 16px; }
 </style>

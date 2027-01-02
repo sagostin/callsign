@@ -71,7 +71,7 @@
       </div>
 
       <div class="cq-table-wrap">
-        <table class="cq-table">
+        <table v-stack class="cq-table">
           <thead>
             <tr>
               <th>{{ groupLabel }}</th>
@@ -99,7 +99,7 @@
 
       <h4 v-if="worst.length" class="cq-sub">Worst calls</h4>
       <div v-if="worst.length" class="cq-table-wrap">
-        <table class="cq-table">
+        <table v-stack class="cq-table">
           <thead>
             <tr>
               <th>When</th>

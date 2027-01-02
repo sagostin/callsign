@@ -16,10 +16,10 @@
 
       <form class="note" @submit.prevent="saveNote">
         <label for="status-note">Note</label>
-        <input id="status-note" v-model="note" maxlength="60" autocomplete="off" placeholder="In surgery, back at 3…">
+        <input class="input-field" id="status-note" v-model="note" maxlength="60" autocomplete="off" placeholder="In surgery, back at 3…">
         <label for="status-ends">Until</label>
         <div class="ends">
-          <select id="status-ends" v-model="after">
+          <select class="input-field" id="status-ends" v-model="after">
             <option v-if="myStatus.until" value="keep">{{ untilText }}</option>
             <option value="">I change it</option>
             <option value="30m">In 30 minutes</option>
@@ -137,12 +137,11 @@ const drop = (s) => run(() => saveMyStatuses(myStatus.saved.filter((x) => x !== 
 .check { width: 14px; height: 14px; color: var(--primary-color); }
 .note { display: grid; gap: 4px; margin-top: 6px; padding: 10px; border-top: 1px solid var(--border-color); }
 .note label { font-size: 12px; font-weight: 600; color: var(--text-muted); }
-.note input, .note select { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: white; font: inherit; font-size: 13px; }
+.note input, .note select { width: 100%; min-width: 0; }
 .note input { margin-bottom: 6px; }
 .ends { display: flex; gap: 8px; }
 .set { padding: 8px 16px; background: var(--primary-color); color: white; border: none; border-radius: var(--radius-sm); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .set:disabled { opacity: 0.5; cursor: default; }
-.hint { margin: 4px 0 0; font-size: 12px; color: var(--text-muted); }
 .keep { padding: 0 10px 8px; }
 .link { padding: 0; background: none; border: none; font: inherit; font-size: 13px; font-weight: 500; color: var(--primary-color); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 h4 { margin: 0; padding: 6px 10px; font-size: 12px; font-weight: 600; color: var(--text-muted); }

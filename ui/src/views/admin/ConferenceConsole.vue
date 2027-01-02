@@ -35,7 +35,7 @@
     <section v-if="loaded" class="card" aria-label="People in the room">
       <p v-if="!info" class="empty text-muted">Nobody is in this room right now. People show up here when they join.</p>
       <div v-else class="table-wrap">
-        <table>
+        <table v-stack>
           <thead><tr><th>Person</th><th>Status</th><th>In the room</th><th><span class="sr-only">Actions</span></th></tr></thead>
           <tbody>
             <tr v-for="m in members" :key="m.id">
@@ -121,23 +121,17 @@ const toggleRecording = () => act('record',
 </script>
 
 <style scoped>
-.view-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--spacing-md); margin-bottom: var(--spacing-lg); }
-.view-header h2 { margin: 0 0 4px; }
-.header-actions { display: flex; flex-wrap: wrap; gap: var(--spacing-sm); }
 .icon { width: 16px; height: 16px; flex-shrink: 0; }
 .notice { display: flex; align-items: center; gap: var(--spacing-sm); padding: var(--spacing-3) var(--spacing-md); margin-bottom: var(--spacing-lg); background: var(--status-warn-bg); color: var(--status-warn); border-radius: var(--radius-md); font-size: var(--text-sm); }
 .card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); overflow: hidden; }
 .empty { padding: var(--spacing-xl); text-align: center; }
-.table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-th { text-align: left; padding: var(--spacing-sm) var(--spacing-md); font-size: var(--text-xs); font-weight: var(--font-semibold); color: var(--text-muted); border-bottom: 1px solid var(--border-color); background: var(--bg-hover); }
-td { padding: var(--spacing-3) var(--spacing-md); border-top: 1px solid var(--border-light); vertical-align: middle; }
+td { vertical-align: middle; }
 td strong { color: var(--text-primary); font-weight: var(--font-semibold); }
 .sub { display: block; font-size: var(--text-xs); color: var(--text-muted); }
 .mono { font-family: var(--font-mono); }
 .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .right { text-align: right; white-space: nowrap; }
-.btn-small { padding: 4px 10px; font-size: var(--text-xs); }
 .btn + .btn { margin-left: 6px; }
 .header-actions .btn + .btn { margin-left: 0; }
 .state { display: inline-flex; align-items: center; gap: 6px; font-weight: var(--font-medium); white-space: nowrap; }

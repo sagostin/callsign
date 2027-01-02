@@ -188,25 +188,20 @@ const save = async () => {
 </script>
 
 <style scoped>
+.form-group { margin-bottom: 16px; }
 .form-container { max-width: 640px; margin: 0 auto; }
 .form-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
 .form-card { background: white; padding: 24px; border-radius: var(--radius-md); border: 1px solid var(--border-color); }
-.form-group { margin: 0 0 20px; padding: 0; border: none; min-width: 0; }
-.form-group > label:not(.check), legend { display: block; padding: 0; font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--text-muted); margin-bottom: 6px; }
+.form-group { min-width: 0; }
+.form-group > label:not(.check), legend { display: block; padding: 0; font-size: 13px; font-weight: 500; color: var(--text-primary); margin-bottom: 6px; }
 .form-row { display: flex; gap: 16px; }
 .form-row .form-group { flex: 1; }
 .choices { display: flex; gap: 16px; margin-bottom: 8px; font-size: 13px; }
 .check { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-top: 8px; }
 .hours { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-top: 8px; }
 .hours .input-field { width: 130px; }
-.input-field { width: 100%; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 13px; font-family: inherit; box-sizing: border-box; }
-.input-field:focus { border-color: var(--primary-color); outline: none; }
-.help-text { display: block; font-size: 12px; color: var(--text-muted); margin-top: 4px; }
-.btn-primary, .btn-secondary { padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; border: none; }
-.btn-primary { background: var(--primary-color); color: white; }
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); }
-.btn-link { background: none; border: none; padding: 0; color: var(--primary-color); font-size: 12px; cursor: pointer; }
+.input-field { width: 100%; }
+.help-text { margin-top: 4px; }
 .form-actions { display: flex; justify-content: flex-end; align-items: center; gap: 16px; margin-top: 20px; }
 .form-error { color: #b91c1c; font-size: 13px; }
 </style>

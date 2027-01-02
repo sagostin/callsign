@@ -115,10 +115,6 @@ const cancelCall = async (row) => {
 </script>
 
 <style scoped>
-.view-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 16px; }
-.header-content p { max-width: 60ch; }
-.btn-primary { background-color: var(--primary-color); color: white; border: none; padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; font-size: 13px; white-space: nowrap; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; font-weight: 600; cursor: pointer; }
 .text-bad { color: var(--status-bad); }
 
 .filters { display: flex; gap: 4px; margin-bottom: 12px; }

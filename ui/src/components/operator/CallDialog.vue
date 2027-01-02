@@ -15,7 +15,7 @@
 
       <label class="cd-field" for="cd-to">
         <span>Send to</span>
-        <input id="cd-to" v-model="to" class="cd-input" type="text" autocomplete="off" placeholder="Name, extension or number" data-first />
+        <input id="cd-to" v-model="to" class="input-field cd-input" type="text" autocomplete="off" placeholder="Name, extension or number" data-first />
       </label>
       <ul v-if="matches.length" class="cd-matches">
         <li v-for="d in matches" :key="d.kind + d.number">
@@ -49,13 +49,13 @@
         </fieldset>
         <label v-if="colleagues.length > 1" class="cd-field" for="cd-colleague">
           <span>Colleague</span>
-          <select id="cd-colleague" v-model="party" class="cd-input">
+          <select id="cd-colleague" v-model="party" class="input-field cd-input">
             <option v-for="p in colleagues" :key="p.uuid" :value="p.uuid">{{ partyName(p) }}</option>
           </select>
         </label>
         <label class="cd-field" for="cd-phone">
           <span>Ring this phone</span>
-          <select id="cd-phone" v-model="phone" class="cd-input">
+          <select id="cd-phone" v-model="phone" class="input-field cd-input">
             <option value="" disabled>Choose an extension</option>
             <option v-for="e in phones" :key="e.extension" :value="e.extension">{{ e.name && e.name !== e.extension ? `${e.name} (${e.extension})` : e.extension }}</option>
           </select>
@@ -192,7 +192,7 @@ const listen = () => send(async () => {
 .cd-pick strong { font-weight: 500; }
 .cd-pick small { display: block; font-size: 13px; color: var(--text-muted); }
 .cd-field { display: block; margin-top: 14px; }
-.cd-input { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; padding: 9px 11px; border: 1px solid var(--border-color); border-radius: var(--radius-sm, 6px); background: #fff; font: inherit; font-size: 14px; }
+.cd-input { width: 100%; margin-top: 6px; }
 .cd-matches { margin: 6px 0 0; padding: 4px; list-style: none; border: 1px solid var(--border-color); border-radius: var(--radius-sm, 6px); }
 .cd-matches button { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 8px; border: none; border-radius: 4px; background: none; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .cd-matches button:hover, .cd-matches button:focus-visible { background: var(--bg-hover); }

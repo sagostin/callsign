@@ -198,7 +198,7 @@ const save = async () => {
 .fm-status.bad { background: var(--status-bad-bg); border-color: var(--status-bad-subtle); color: var(--status-bad); }
 .fm-status-note { color: var(--text-muted); }
 .fm-group { border: none; padding: 0; margin: 0 0 14px; }
-.fm-group legend { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); margin-bottom: 8px; }
+.fm-group legend { font-size: 13px; font-weight: 500; color: var(--text-primary); margin-bottom: 8px; }
 .fm-row { display: grid; gap: 12px; margin-bottom: 10px; }
 .fm-row--server { grid-template-columns: minmax(0, 1fr) 130px 96px; }
 .fm-row--login { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 130px; }

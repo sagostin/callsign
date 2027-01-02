@@ -124,7 +124,7 @@
     </template>
 
     <div v-else class="list">
-      <table>
+      <table v-stack>
         <thead>
           <tr><th scope="col">Number</th><th scope="col">First goes to</th><th scope="col">Can end at</th><th scope="col">Problems</th></tr>
         </thead>
@@ -313,34 +313,27 @@ const rows = computed(() => {
 </script>
 
 <style scoped>
-.call-flows-page { display: flex; flex-direction: column; height: calc(100vh - var(--header-height) - 2 * var(--spacing-6)); min-height: 520px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); overflow: hidden; }
-.view-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding: 16px 20px; margin: 0; border-bottom: 1px solid var(--border-color); }
-.view-header h2 { margin: 0; }
-.view-header p { margin: 2px 0 0; }
-.header-actions { display: flex; gap: 8px; }
-.btn-primary, .btn-secondary { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 6px 14px; border: 1px solid; border-radius: var(--radius-sm); font-size: 13px; font-weight: 500; text-decoration: none; cursor: pointer; }
-.btn-primary { border-color: var(--primary-color); }
-.btn-secondary { border-color: var(--border-color); }
+.call-flows-page { display: flex; flex-direction: column; height: calc(100vh - var(--header-height) - 2 * var(--spacing-6)); min-height: 520px; }
 
-.toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 20px; padding: 10px 20px; border-bottom: 1px solid var(--border-color); }
+.toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 20px; margin-bottom: 16px; }
 .tool { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .tool label { color: var(--text-secondary); }
 .tool .input-field { width: 300px; max-width: 60vw; padding: 7px 10px; font-size: 13px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text-primary); }
-.view-toggle { display: flex; border: 1px solid var(--border-color); border-radius: var(--radius-sm); overflow: hidden; }
+.view-toggle { display: flex; border: 1px solid var(--border-color); border-radius: var(--radius-sm); overflow: hidden; background: var(--bg-card); }
 .view-toggle button { padding: 7px 12px; border: none; background: none; font-size: 13px; color: var(--text-secondary); cursor: pointer; }
 .view-toggle button + button { border-left: 1px solid var(--border-color); }
 .view-toggle button[aria-pressed="true"] { background: var(--primary-light); color: var(--primary-text); font-weight: 500; }
 .check { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-main); cursor: pointer; }
 .problems-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid transparent; border-radius: var(--radius-sm); background: var(--status-warn-bg); color: var(--status-warn); font-size: 13px; font-weight: 500; cursor: pointer; }
 .problems-btn:hover { border-color: var(--status-warn); }
-button:focus-visible, .link-row:focus-visible, .input-field:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
+button:focus-visible, .link-row:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
 
-.state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 32px; text-align: center; color: var(--text-secondary); }
+.state { border: 1px solid var(--border-color); border-radius: var(--radius-lg); background: var(--bg-card); flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 32px; text-align: center; color: var(--text-secondary); }
 .state h3, .state p { margin: 0; }
 .state p { max-width: 48ch; }
-.notice { margin: 0; padding: 10px 20px; font-size: 13px; background: var(--status-info-subtle); border-bottom: 1px solid var(--border-color); }
+.notice { margin: 0 0 12px; padding: 10px 14px; font-size: 13px; background: var(--status-info-subtle); border-radius: var(--radius-sm); }
 
-.stage { flex: 1; min-height: 0; display: flex; }
+.stage { flex: 1; min-height: 0; display: flex; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-lg); overflow: hidden; }
 .stage-map { flex: 1; }
 .side { width: 300px; flex-shrink: 0; overflow-y: auto; padding: 16px; border-left: 1px solid var(--border-color); font-size: 13px; }
 .side h3 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
@@ -371,8 +364,8 @@ button.link-row:hover, a.link-row:hover { text-decoration: underline; }
 
 .list { flex: 1; overflow: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
-th { position: sticky; top: 0; padding: 10px 20px; text-align: left; font-weight: 600; color: var(--text-secondary); background: var(--bg-hover); border-bottom: 1px solid var(--border-color); }
-td { padding: 12px 20px; vertical-align: top; border-bottom: 1px solid var(--border-color); line-height: 1.45; }
+th { position: sticky; top: 0; }
+td { vertical-align: top; line-height: 1.45; }
 td .link-row { white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 900px) {

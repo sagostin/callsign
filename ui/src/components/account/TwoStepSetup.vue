@@ -48,7 +48,7 @@
         <input
           ref="codeInput"
           v-model="code"
-          class="input ts-code-input"
+          class="input-field input ts-code-input"
           inputmode="numeric"
           autocomplete="one-time-code"
           maxlength="7"
@@ -290,8 +290,6 @@ onMounted(async () => {
 .ts-code { max-width: 200px; }
 .ts-code-input {
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 18px;
-  letter-spacing: 0.2em;
 }
 .ts-codes {
   display: grid;
@@ -312,13 +310,4 @@ onMounted(async () => {
   gap: 4px;
   max-width: 320px;
 }
-.btn-link {
-  background: none;
-  border: none;
-  color: var(--primary-color);
-  cursor: pointer;
-  font: inherit;
-  padding: 4px 6px;
-}
-.btn-link.danger { color: var(--danger-color, #ef4444); }
 </style>

@@ -27,8 +27,8 @@ const hide = () => {
 <style scoped>
 .app-prompt {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-  margin-bottom: 16px; padding: 12px 16px; font-size: 13px;
-  background: white; border: 1px solid var(--border-color); border-radius: 8px;
+  width: 100%; max-width: 900px; margin: 0 auto 16px; padding: 12px 16px; font-size: 13px;
+  background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px;
 }
 .app-prompt div { display: flex; gap: 8px; }
 </style>

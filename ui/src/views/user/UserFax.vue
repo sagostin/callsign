@@ -2,51 +2,19 @@
   <div class="fax-page">
     <div class="view-header">
       <div class="header-content">
-        <h2>My Faxes</h2>
-        <p class="text-muted text-sm">Send and receive faxes from your assigned fax number.</p>
+        <h2>Fax</h2>
+        <p v-if="myFaxNumbers">{{ boxes.length > 1 ? 'Your numbers are' : 'Your number is' }} {{ myFaxNumbers }}</p>
       </div>
       <button v-if="boxes.length" class="btn-primary" @click="openSend()">
         <SendIcon class="btn-icon" />
-        Send New Fax
+        Send fax
       </button>
     </div>
 
-    <p v-if="loaded && !boxes.length" class="no-box">You have no fax box yet. An administrator can give your extension one under Fax Server.</p>
-
-    <!-- Stats Row -->
-    <div class="stats-row">
-      <div class="stat-card">
-        <div class="stat-icon inbox"><InboxIcon class="icon" /></div>
-        <div class="stat-info">
-          <span class="stat-value">{{ inboxData.length }}</span>
-          <span class="stat-label">Inbox</span>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon sent"><SendIcon class="icon" /></div>
-        <div class="stat-info">
-          <span class="stat-value">{{ sentData.filter(f => f.status === 'complete').length }}</span>
-          <span class="stat-label">Sent</span>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon pending"><ClockIcon class="icon" /></div>
-        <div class="stat-info">
-          <span class="stat-value">{{ pendingFaxes.length }}</span>
-          <span class="stat-label">Pending</span>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon fax-number"><PhoneIcon class="icon" /></div>
-        <div class="stat-info">
-          <span class="stat-value mono">{{ myFaxNumbers || '—' }}</span>
-          <span class="stat-label">{{ boxes.length > 1 ? 'Your fax numbers' : 'Your fax number' }}</span>
-        </div>
-      </div>
-    </div>
+    <p v-if="loaded && !boxes.length" class="no-box">You have no fax box yet. Your administrator can give you one.</p>
 
     <!-- Tabs -->
-    <div class="tabs">
+    <div v-if="boxes.length" class="tabs">
       <button class="tab" :class="{ active: activeTab === 'inbox' }" @click="activeTab = 'inbox'">
         <InboxIcon class="tab-icon" /> Inbox
         <span class="tab-badge" v-if="unreadCount">{{ unreadCount }}</span>
@@ -61,7 +29,7 @@
     </div>
 
     <!-- INBOX TAB -->
-    <div class="tab-content" v-if="activeTab === 'inbox'">
+    <div class="tab-content" v-if="boxes.length && activeTab === 'inbox'">
       <div class="inbox-filter">
         <label><input type="checkbox" v-model="unreadOnly" /> Unread only</label>
       </div>
@@ -163,12 +131,7 @@
 <script setup>
 import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, onBeforeUnmount, inject } from 'vue'
-import {
-  Send as SendIcon, Inbox as InboxIcon, Clock as ClockIcon, Phone as PhoneIcon,
-  FileDown as FileDownIcon, FileUp as FileUpIcon, File as FileIcon,
-  Eye as EyeIcon, Download as DownloadIcon, Forward as ForwardIcon, Trash2 as TrashIcon,
-  RefreshCw as RefreshCwIcon, Loader as LoaderIcon, X as XIcon
-} from 'lucide-vue-next'
+import { Send as SendIcon, Inbox as InboxIcon, Clock as ClockIcon, FileDown as FileDownIcon, FileUp as FileUpIcon, File as FileIcon, Eye as EyeIcon, Download as DownloadIcon, Forward as ForwardIcon, Trash2 as TrashIcon, RefreshCw as RefreshCwIcon, Loader as LoaderIcon, X as XIcon } from 'lucide-vue-next'
 import { faxAPI } from '../../services/api'
 import FaxViewer from '@/components/fax/FaxViewer.vue'
 import SendFaxDialog from '@/components/fax/SendFaxDialog.vue'
@@ -330,32 +293,13 @@ const cancelFax = async (fax) => {
 </script>
 
 <style scoped>
+.form-group { margin-bottom: 16px; }
 .fax-page { padding: 0; }
 
-.view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--spacing-lg); }
-.header-content h2 { margin: 0 0 4px; }
-
 /* Stats */
-.stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: var(--spacing-lg); }
-.stat-card { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px; display: flex; align-items: center; gap: 12px; }
-.stat-icon { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
-.stat-icon .icon { width: 20px; height: 20px; }
-.stat-icon.inbox { background: #dbeafe; color: #2563eb; }
-.stat-icon.sent { background: #dcfce7; color: #16a34a; }
-.stat-icon.pending { background: #fef3c7; color: #b45309; }
-.stat-icon.fax-number { background: #f3e8ff; color: #7c3aed; }
-.stat-info { display: flex; flex-direction: column; }
-.stat-value { font-size: 18px; font-weight: 700; }
-.stat-value.mono { font-family: monospace; font-size: 14px; }
-.stat-label { font-size: 12px; color: var(--text-muted); }
 
 /* Tabs */
-.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border-color); }
-.tab { display: flex; align-items: center; gap: 6px; padding: 10px 16px; background: transparent; border: 1px solid transparent; border-bottom: none; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--text-muted); border-radius: 4px 4px 0 0; }
-.tab.active { background: white; border-color: var(--border-color); color: var(--primary-color); margin-bottom: -1px; }
-.tab-icon { width: 16px; height: 16px; }
 .tab-badge { background: #ef4444; color: white; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 10px; }
-.tab-content { background: white; border: 1px solid var(--border-color); border-top: none; padding: 20px; border-radius: 0 0 var(--radius-md) var(--radius-md); min-height: 300px; }
 
 /* Fax List */
 .fax-list { display: flex; flex-direction: column; gap: 8px; }
@@ -367,10 +311,10 @@ const cancelFax = async (fax) => {
   padding: 16px;
   background: var(--bg-app);
   border-radius: var(--radius-sm);
-  transition: all 0.15s;
+  transition: var(--transition-colors);
 }
 .fax-item:hover { background: #f1f5f9; }
-.fax-item.unread { background: #eff6ff; border-left: 3px solid var(--primary-color); }
+.fax-item.unread { background: #eff6ff; }
 .fax-item.pending { background: #fef3c7; }
 .fax-flag { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: #e0e7ff; color: #3730a3; }
 .fax-flag.warn { background: #fef3c7; color: #92400e; }
@@ -394,7 +338,7 @@ const cancelFax = async (fax) => {
 .meta-item { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-muted); }
 .meta-icon { width: 12px; height: 12px; }
 
-.status-badge { font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 4px; text-transform: uppercase; }
+.status-badge { font-size: 12px; font-weight: 500; padding: 3px 8px; border-radius: 4px; text-transform: capitalize; }
 .status-badge.complete, .status-badge.sent { background: #dcfce7; color: #16a34a; }
 .status-badge.cancelled { background: #f1f5f9; color: #475569; }
 .status-badge.failed { background: #fee2e2; color: #dc2626; }
@@ -404,7 +348,7 @@ const cancelFax = async (fax) => {
 .progress-fill { height: 100%; background: var(--primary-color); border-radius: 2px; transition: width 0.3s; }
 
 .fax-actions { display: flex; gap: 4px; }
-.action-btn { width: 32px; height: 32px; border-radius: 6px; border: 1px solid var(--border-color); background: white; cursor: pointer; display: flex; align-items: center; justify-content: center; color: var(--text-muted); transition: all 0.15s; }
+.action-btn { width: 32px; height: 32px; border-radius: 6px; border: 1px solid var(--border-color); background: white; cursor: pointer; display: flex; align-items: center; justify-content: center; color: var(--text-muted); transition: var(--transition-colors); }
 .action-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
 .action-btn.danger:hover { border-color: #ef4444; color: #ef4444; }
 
@@ -439,7 +383,7 @@ const cancelFax = async (fax) => {
   padding: 24px;
   text-align: center;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: var(--transition-colors);
 }
 .file-drop-zone:hover, .file-drop-zone.dragover { border-color: var(--primary-color); background: var(--primary-light); }
 .file-drop-zone.has-files { border-style: solid; padding: 12px; }
@@ -465,26 +409,14 @@ const cancelFax = async (fax) => {
 .viewer-nav button { width: 32px; height: 32px; border-radius: 4px; border: 1px solid var(--border-color); background: white; cursor: pointer; display: flex; align-items: center; justify-content: center; }
 
 /* Form */
-.form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
-.form-group label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
-.input-field { padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 14px; }
 .input-field.textarea { resize: vertical; min-height: 60px; }
 .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
 
 /* Modal */
-.modal-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); }
-.modal-card { background: white; border-radius: var(--radius-md); width: 100%; max-width: 480px; max-height: 90vh; display: flex; flex-direction: column; }
+.modal-card { width: 100%; max-width: 480px; display: flex; flex-direction: column; }
 .modal-card.large { max-width: 720px; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { font-size: 16px; font-weight: 700; margin: 0; }
-.modal-body { padding: 20px; overflow-y: auto; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
 
 /* Buttons */
-.btn-primary { display: flex; align-items: center; gap: 6px; background-color: var(--primary-color); color: white; border: none; padding: 10px 20px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; }
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-secondary { display: flex; align-items: center; gap: 6px; background: white; border: 1px solid var(--border-color); padding: 10px 20px; border-radius: var(--radius-sm); font-weight: 500; cursor: pointer; }
-.btn-icon { background: none; border: none; cursor: pointer; color: var(--text-muted); padding: 4px; width: 16px; height: 16px; }
 
 .icon-sm { width: 16px; height: 16px; }
 .icon-xs { width: 12px; height: 12px; }
@@ -496,13 +428,6 @@ const cancelFax = async (fax) => {
 .no-box { margin: 0 0 16px; padding: 12px 16px; background: white; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 13px; color: var(--text-muted); }
 
 @media (max-width: 768px) {
-  .stats-row { grid-template-columns: 1fr 1fr; gap: 12px; }
-  .stat-card { padding: 12px; min-width: 0; }
-  .stat-info { min-width: 0; }
-  .stat-value { overflow-wrap: anywhere; }
-  .tab { padding: 10px 8px; }
-  .tab-icon { display: none; }
-  .tab-content { padding: 12px; }
   .fax-item { flex-wrap: wrap; gap: 12px; padding: 12px; }
   .fax-main { min-width: 0; flex: 1 1 0; }
   .fax-header, .fax-meta { flex-wrap: wrap; gap: 4px 12px; }

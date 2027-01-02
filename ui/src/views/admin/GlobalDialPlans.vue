@@ -2,16 +2,11 @@
   <div class="view-header">
     <div class="header-content">
       <h2>Global Dial Plans</h2>
-      <p class="text-muted text-sm">Your own rules for every tenant's calls, and for calls in to numbers no tenant has.</p>
+      <p class="text-muted text-sm">Your own rules for every tenant's calls, and for calls in to numbers no tenant has. They run from top to bottom; drag one to move it.</p>
     </div>
     <div class="header-actions">
-      <button class="btn-primary" @click="openCreate">+ New Global Rule</button>
+      <button class="btn-primary" @click="openCreate">+ New Rule</button>
     </div>
-  </div>
-
-  <div class="route-help">
-    <InfoIcon class="help-icon" />
-    <span>Plans for the same calls run from top to bottom, and the first match wins unless it continues. Drag to reorder.</span>
   </div>
 
   <div class="routes-list" v-if="rules.length > 0">
@@ -72,23 +67,23 @@
   </div>
 
   <div v-else class="empty-state">
-    <p>No global dial plans configured yet.</p>
-    <button class="btn-secondary" @click="openCreate">Create your first rule</button>
+    <p>No global dial plans yet.</p>
+    <button class="btn-secondary" @click="openCreate">New rule</button>
   </div>
 
   <!-- DIALPLAN MODAL -->
   <div v-if="showModal" class="modal-overlay" @click.self="showModal = false">
     <div class="modal-card large">
       <div class="modal-header">
-        <h3>{{ isEditing ? 'Edit Global Rule' : 'New Global Rule' }}</h3>
+        <h3>{{ isEditing ? 'Edit rule' : 'New rule' }}</h3>
         <button aria-label="Close" class="btn-icon" @click="showModal = false"><XIcon class="icon-sm" /></button>
       </div>
       
       <div class="modal-body">
         <div class="form-row">
           <div class="form-group flex-2">
-            <label for="global-dial-plans-rule-name">Rule Name</label>
-            <input id="global-dial-plans-rule-name" v-model="activeRule.dialplan_name" class="input-field" placeholder="e.g. intercept_all">
+            <label for="global-dial-plans-rule-name">Name</label>
+            <input id="global-dial-plans-rule-name" v-model="activeRule.dialplan_name" class="input-field" placeholder="Block premium numbers">
           </div>
           <div class="form-group">
             <label for="gdpContext">Which calls</label>
@@ -102,13 +97,13 @@
 
         <div class="form-row">
           <div class="form-group">
-            <label for="global-dial-plans-order-priority">Order / Priority</label>
+            <label for="global-dial-plans-order-priority">Order</label>
             <input id="global-dial-plans-order-priority" v-model.number="activeRule.dialplan_order" type="number" class="input-field" placeholder="100">
           </div>
           <div class="form-group">
             <label class="checkbox-row beside-field">
               <input type="checkbox" v-model="activeRule.continue">
-              <span>Continue (Fallthrough)</span>
+              <span>Keep going after a match</span>
             </label>
           </div>
         </div>
@@ -117,7 +112,7 @@
 
         <div class="form-group">
           <label for="global-dial-plans-description">Description</label>
-          <input id="global-dial-plans-description" v-model="activeRule.description" class="input-field" placeholder="What does this rule do?">
+          <input id="global-dial-plans-description" v-model="activeRule.description" class="input-field" placeholder="">
         </div>
 
         <div class="divider"></div>
@@ -125,20 +120,20 @@
         <div class="form-section">
           <div class="section-header">
             <h4>Conditions</h4>
-            <button class="btn-small" @click="addCondition">+ Add Condition</button>
+            <button class="btn-small" @click="addCondition">+ Add condition</button>
           </div>
-          <p class="help-text">Match incoming calls based on FreeSWITCH channel variables.</p>
+          <p class="help-text">All of these have to match.</p>
           
           <div class="conditions-editor">
             <div class="condition-row" v-for="(cond, i) in formConditions" :key="i">
-              <select v-model="cond.condition_field" class="input-field">
+              <select v-model="cond.condition_field" class="input-field" :aria-label="`Condition ${i + 1}: what to check`">
                 <option value="destination_number">destination_number</option>
                 <option value="caller_id_number">caller_id_number</option>
                 <option value="caller_id_name">caller_id_name</option>
                 <option value="sip_to_user">sip_to_user</option>
                 <option value="network_addr">network_addr</option>
               </select>
-              <input v-model="cond.condition_expression" class="input-field code flex-2" placeholder="^\\+?1?(\\d{10})$">
+              <input v-model="cond.condition_expression" :aria-label="`Condition ${i + 1}: pattern`" class="input-field code flex-2" placeholder="^\\+?1?(\\d{10})$">
               <button :aria-label="`Remove condition ${i + 1}`" class="btn-icon" @click="removeCondition(i)"><XIcon class="icon-sm" /></button>
             </div>
           </div>
@@ -149,13 +144,13 @@
         <div class="form-section">
           <div class="section-header">
             <h4>Actions</h4>
-            <button class="btn-small" @click="addAction">+ Add Action</button>
+            <button class="btn-small" @click="addAction">+ Add action</button>
           </div>
-          <p class="help-text">Execute these FreeSWITCH actions in order.</p>
+          <p class="help-text">They run from top to bottom.</p>
           
           <div class="actions-editor">
             <div class="action-row" v-for="(act, i) in formActions" :key="i">
-              <select v-model="act.action_application" class="input-field">
+              <select v-model="act.action_application" class="input-field" :aria-label="`Action ${i + 1}`">
                 <optgroup label="Routing">
                   <option value="transfer">transfer</option>
                   <option value="bridge">bridge</option>
@@ -175,7 +170,7 @@
                   <option value="ring_ready">ring_ready</option>
                 </optgroup>
               </select>
-              <input v-model="act.action_data" class="input-field flex-2" placeholder="application data">
+              <input v-model="act.action_data" :aria-label="`Action ${i + 1}: its data`" class="input-field flex-2" placeholder="Data">
               <button :aria-label="`Remove action ${i + 1}`" class="btn-icon" @click="removeAction(i)"><XIcon class="icon-sm" /></button>
             </div>
           </div>
@@ -185,7 +180,7 @@
       <div class="modal-actions">
         <button class="btn-secondary" @click="showModal = false">Cancel</button>
         <button class="btn-primary" @click="saveRule" :disabled="saving || !activeRule.dialplan_name">
-          {{ saving ? 'Saving...' : 'Save Rule' }}
+          {{ saving ? 'Saving…' : 'Save rule' }}
         </button>
       </div>
     </div>
@@ -194,9 +189,9 @@
 
 <script setup>
 import { askFirst } from '@/composables/useAsk'
-import { ref, computed, onMounted, inject } from 'vue'
+import { ref, onMounted, inject } from 'vue'
 import { 
-  Info as InfoIcon, GripVertical as GripVerticalIcon,
+  GripVertical as GripVerticalIcon,
   ArrowRight as ArrowRightIcon, Edit as EditIcon,
   Trash2 as TrashIcon, X as XIcon
 } from 'lucide-vue-next'
@@ -340,9 +335,7 @@ const onDragEnd = () => { dragIndex.value = null; dragOverIndex.value = null }
 </script>
 
 <style scoped>
-.view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--spacing-lg); }
-.header-actions { display: flex; gap: 8px; }
-
+.form-group { margin-bottom: 16px; }
 /* Route Help */
 .route-help { display: flex; align-items: center; gap: 8px; padding: 12px; background: #eff6ff; border-radius: var(--radius-sm); margin-bottom: 16px; color: #1e40af; font-size: 13px; }
 .help-icon { width: 16px; height: 16px; }
@@ -362,7 +355,6 @@ const onDragEnd = () => { dragIndex.value = null; dragOverIndex.value = null }
 .route-name-row h4 { font-size: 14px; font-weight: 600; margin: 0; }
 
 .route-badges { display: flex; gap: 6px; }
-.badge { font-size: 10px; padding: 2px 6px; border-radius: 3px; font-weight: 600; }
 .badge.context { background: #f3e8ff; color: #7c3aed; }
 .badge.continue { background: #dcfce7; color: #16a34a; }
 
@@ -387,23 +379,13 @@ const onDragEnd = () => { dragIndex.value = null; dragOverIndex.value = null }
 .empty-state { text-align: center; padding: 40px; color: var(--text-muted); background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); }
 
 /* Modal */
-.modal-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); backdrop-filter: blur(4px); }
-.modal-card { background: white; border-radius: var(--radius-md); box-shadow: var(--shadow-lg); width: 100%; max-width: 520px; max-height: 90vh; display: flex; flex-direction: column; }
+.modal-card { width: 100%; max-width: 520px; display: flex; flex-direction: column; }
 .modal-card.large { max-width: 680px; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { font-size: 16px; font-weight: 700; margin: 0; }
-.modal-body { padding: 20px; overflow-y: auto; flex: 1; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
 
 /* Form Elements */
-.form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .flex-2 { flex: 2; }
-label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
-.input-field { padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 14px; }
-.input-field.code { font-family: monospace; background: #f8fafc; }
-.input-field:focus { outline: none; border-color: var(--primary-color); }
-.help-text { font-size: 11px; color: var(--text-muted); margin-bottom: 8px; }
+label { font-size: 13px; font-weight: 500; color: var(--text-primary); }
 .divider { height: 1px; background: var(--border-color); margin: 16px 0; }
 
 .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; text-transform: none; font-weight: 500; color: var(--text-main); }
@@ -418,12 +400,6 @@ label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var
 .condition-row .input-field, .action-row .input-field { flex: 1; }
 
 /* Buttons */
-.btn-primary { background-color: var(--primary-color); color: white; border: none; padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 500; font-size: var(--text-sm); cursor: pointer; }
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); padding: 8px 16px; border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: 500; color: var(--text-main); cursor: pointer; }
-.btn-small { font-size: 11px; padding: 4px 8px; border: 1px solid var(--border-color); background: white; border-radius: 4px; cursor: pointer; }
-.btn-icon { background: none; border: none; cursor: pointer; color: var(--text-muted); padding: 4px; }
-.btn-icon:hover { color: var(--text-primary); }
 .icon-sm { width: 16px; height: 16px; }
 .text-bad { color: var(--status-bad); }
 
@@ -439,7 +415,6 @@ label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var
 .switch.small input:checked + .slider:before { transform: translateX(12px); }
 
 @media (max-width: 768px) {
-  .modal-overlay { padding: 12px; }
   .form-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .beside-field { margin-top: 0; }
   .condition-row, .action-row { flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid var(--border-color); }

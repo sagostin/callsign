@@ -3,13 +3,8 @@
     <div class="view-header">
       <div class="header-content">
         <h2>Call Recordings</h2>
-        <p class="text-muted text-sm">Browse, play and download recorded calls.</p>
       </div>
       <div class="header-actions">
-        <input aria-label="Search by name or number" type="text" v-model="search" class="search-input" placeholder="Search by name or number...">
-        <button class="btn-secondary" :class="{ active: showFilters }" @click="showFilters = !showFilters">
-          <FilterIcon class="btn-icon" /> Filters
-        </button>
         <button class="btn-secondary" @click="exportRecordings" :disabled="!filteredRecordings.length">
           <DownloadIcon class="btn-icon" /> Export CSV
         </button>
@@ -22,7 +17,7 @@
     <div class="stats-row">
       <div class="stat-card">
         <span class="stat-value">{{ recordings.length.toLocaleString() }}</span>
-        <span class="stat-label">Total Recordings</span>
+        <span class="stat-label">Total recordings</span>
       </div>
       <div class="stat-card">
         <span class="stat-value">{{ todayCount }}</span>
@@ -34,8 +29,15 @@
       </div>
       <div class="stat-card">
         <span class="stat-value">{{ avgDuration }}</span>
-        <span class="stat-label">Avg Duration</span>
+        <span class="stat-label">Avg duration</span>
       </div>
+    </div>
+
+    <div class="filter-bar">
+      <input aria-label="Search by name or number" type="search" v-model="search" class="input-field search" placeholder="Search by name or number…">
+      <button class="btn-secondary" :aria-expanded="showFilters" @click="showFilters = !showFilters">
+        <FilterIcon class="btn-icon" /> Filters
+      </button>
     </div>
 
     <!-- Filters Panel -->
@@ -63,17 +65,17 @@
         <select id="rec-ext" v-model="filters.extension" class="input-field">
           <option value="">All extensions</option>
           <option v-for="ext in extensionsList" :key="ext.id" :value="ext.extension">
-            {{ ext.extension }}{{ extName(ext) ? ' - ' + extName(ext) : '' }}
+            {{ ext.extension }}{{ extName(ext) ? ' · ' + extName(ext) : '' }}
           </option>
         </select>
       </div>
       <div class="filter-group">
-        <label for="rec-min">Min Duration</label>
+        <label for="rec-min">Longer than</label>
         <select id="rec-min" v-model.number="filters.minDuration" class="input-field">
           <option :value="0">Any</option>
-          <option :value="30">30s+</option>
-          <option :value="60">1 min+</option>
-          <option :value="300">5 min+</option>
+          <option :value="30">30 seconds</option>
+          <option :value="60">1 minute</option>
+          <option :value="300">5 minutes</option>
         </select>
       </div>
       <button class="btn-link" v-if="filtersActive" @click="clearFilters">Clear filters</button>
@@ -83,7 +85,7 @@
 
     <!-- Recordings Table -->
     <div class="recordings-table">
-      <table>
+      <table v-stack>
         <thead>
           <tr>
             <th>Date / Time</th>
@@ -449,31 +451,22 @@ const exportRecordings = () => {
 </script>
 
 <style scoped>
+.search { flex: 1 1 220px; max-width: 320px; }
 .call-recordings-page { padding: 0; }
 
-.view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--spacing-lg); flex-wrap: wrap; gap: 16px; }
-.header-content h2 { margin: 0 0 4px; }
-.header-actions { display: flex; gap: 12px; align-items: center; }
-
-.search-input { padding: 8px 14px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); min-width: 240px; }
+.search-input { min-width: 240px; }
 
 /* Stats */
-.stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 24px; }
-.stat-card { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px; text-align: center; }
-.stat-value { display: block; font-size: 24px; font-weight: 700; color: var(--text-primary); }
-.stat-label { font-size: 12px; color: var(--text-muted); }
 
 /* Filters */
 .filters-panel { display: flex; gap: 16px; padding: 16px; background: var(--bg-app); border-radius: var(--radius-md); margin-bottom: 24px; }
 .filter-group { display: flex; flex-direction: column; gap: 4px; }
-.filter-group label { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
-.input-field { padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 13px; min-width: 140px; }
+.filter-group label { font-size: 13px; font-weight: 500; color: var(--text-primary); }
+.input-field { min-width: 140px; }
 
 /* Table */
 .recordings-table { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); }
 .recordings-table table { width: 100%; border-collapse: collapse; }
-.recordings-table th { text-align: left; padding: 12px 16px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); background: var(--bg-app); border-bottom: 1px solid var(--border-color); }
-.recordings-table td { padding: 12px 16px; border-bottom: 1px solid var(--border-color); font-size: 13px; }
 .recordings-table tr:hover { background: #f8fafc; cursor: pointer; }
 .recordings-table tr.selected { background: #eef2ff; }
 
@@ -511,7 +504,6 @@ const exportRecordings = () => {
 .page-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* Player Modal */
-.modal-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); }
 .player-modal { background: white; border-radius: var(--radius-md); width: 100%; max-width: 640px; max-height: calc(100vh - 48px); overflow-y: auto; }
 .player-transcript { margin: 0 20px; }
 .tr-mark { vertical-align: -2px; margin-left: 4px; color: var(--text-muted); }
@@ -528,10 +520,6 @@ const exportRecordings = () => {
 .player-actions { display: flex; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
 
 /* Buttons */
-.btn-primary { display: flex; align-items: center; gap: 6px; background-color: var(--primary-color); color: white; border: none; padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 500; cursor: pointer; }
-.btn-secondary { display: flex; align-items: center; gap: 6px; background: white; border: 1px solid var(--border-color); padding: 8px 14px; border-radius: var(--radius-sm); font-weight: 500; cursor: pointer; font-size: 13px; }
-.btn-secondary:hover { border-color: var(--primary-color); color: var(--primary-color); }
-.btn-icon { width: 16px; height: 16px; }
 
 .icon-xs { width: 12px; height: 12px; }
 .icon-sm { width: 16px; height: 16px; }
@@ -543,10 +531,8 @@ const exportRecordings = () => {
 .player-status.error { color: #b91c1c; }
 .btn-icon-plain { background: none; border: none; cursor: pointer; padding: 4px; color: var(--text-muted); display: flex; }
 .btn-icon-plain:hover { color: var(--text-primary); }
-.btn-secondary.danger:hover { border-color: #ef4444; color: #ef4444; }
 .btn-secondary.active { border-color: var(--primary-color); color: var(--primary-color); }
-.btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-link { align-self: flex-end; background: none; border: none; color: var(--primary-color); cursor: pointer; font-size: 13px; padding: 8px 0; }
+.btn-link { align-self: flex-end; }
 .storage-note { margin-bottom: 16px; padding: 10px 14px; border-radius: 6px; font-size: 13px; background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
 .storage-note.full { background: #fef2f2; color: #991b1b; border-color: #fecaca; }
 .empty-cell { text-align: center; color: var(--text-muted); padding: 32px 16px !important; cursor: default; }
@@ -556,9 +542,7 @@ const exportRecordings = () => {
 .recordings-table { overflow-x: auto; }
 
 @media (max-width: 768px) {
-  .stats-row { grid-template-columns: repeat(2, 1fr); }
   .filters-panel { flex-wrap: wrap; }
-  .header-actions { flex-wrap: wrap; }
   .search-input { min-width: 0; flex: 1; }
 }
 </style>

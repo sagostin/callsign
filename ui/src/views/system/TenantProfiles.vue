@@ -2,7 +2,7 @@
   <div class="view-header">
     <div class="header-content">
       <h2>Tenant Profiles</h2>
-      <p class="text-muted text-sm">Manage service plans and default limits for new tenants.</p>
+        <p>Plans for tenants: their limits, modules and defaults.</p>
     </div>
     <div class="header-actions">
       <button class="btn-primary" @click="showModal = true">+ New Profile</button>
@@ -12,15 +12,13 @@
   <DataTable :columns="columns" :data="profiles" actions
       :loading="loading" empty="A profile is a plan for tenants: its limits, modules and defaults." add="New Profile" @add="showModal = true">
     <template #tenantCount="{ value }">
-      <span class="badge tenant">{{ value }} tenants</span>
+      {{ value === 1 ? '1 tenant' : `${value} tenants` }}
     </template>
     <template #limits="{ row }">
       <div class="limits-cell">
         <span><strong>{{ fmtLimit(row.max_extensions) }}</strong> ext</span>
-        <span class="divider-dot">•</span>
-        <span><strong>{{ fmtLimit(row.max_devices) }}</strong> devices</span>
-        <span class="divider-dot">•</span>
-        <span><strong>{{ fmtLimit(row.max_queues) }}</strong> queues</span>
+                <span><strong>{{ fmtLimit(row.max_devices) }}</strong> devices</span>
+                <span><strong>{{ fmtLimit(row.max_queues) }}</strong> queues</span>
       </div>
     </template>
     <template #actions="{ row }">
@@ -32,13 +30,16 @@
 
   <!-- Modal for Create/Edit -->
   <div v-if="showModal" class="modal-overlay" @click.self="showModal = false">
-    <div class="modal-card">
-      <h3>{{ isEditing ? 'Edit Profile' : 'New Tenant Profile' }}</h3>
-      
+    <div class="modal-card large">
+      <div class="modal-header">
+        <h3>{{ isEditing ? 'Edit profile' : 'New tenant profile' }}</h3>
+        <button type="button" class="close-btn" aria-label="Close" @click="showModal = false">×</button>
+      </div>
+      <div class="modal-body">
       <div class="form-section">
         <div class="form-row">
           <div class="form-group">
-            <label for="tenant-profiles-profile-name">Profile Name</label>
+            <label for="tenant-profiles-profile-name">Name</label>
             <input id="tenant-profiles-profile-name" v-model="activeProfile.name" class="input-field" placeholder="e.g. Enterprise" />
           </div>
         </div>
@@ -111,6 +112,7 @@
         </template>
       </div>
 
+      </div>
       <div class="modal-actions">
         <button class="btn-secondary" @click="showModal = false">Cancel</button>
         <button class="btn-primary" :disabled="saving" @click="saveProfile">{{ isEditing ? 'Save Changes' : 'Create Profile' }}</button>
@@ -130,8 +132,8 @@ import { useInheritedSettings } from '@/composables/useInheritedSettings'
 const toast = inject('toast', null)
 
 const columns = [
-  { key: 'name', label: 'Profile Name' },
-  { key: 'tenantCount', label: 'Usage' },
+  { key: 'name', label: 'Profile' },
+  { key: 'tenantCount', label: 'Used by' },
   { key: 'limits', label: 'Limits' }
 ]
 
@@ -301,43 +303,9 @@ const saveProfile = async () => {
 .module-help { margin-bottom: 10px; }
 .module-row { align-items: center; }
 .module-select { max-width: 260px; }
-.view-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--spacing-lg);
-}
-
-.btn-primary {
-  background-color: var(--primary-color);
-  color: white;
-  border: none;
-  padding: 8px 16px;
-  border-radius: var(--radius-sm);
-  font-weight: 500;
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-
-.btn-secondary {
-  background: white;
-  border: 1px solid var(--border-color);
-  padding: 8px 16px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--text-main);
-  cursor: pointer;
-}
 
 .btn-link {
-  background: none;
-  border: none;
-  color: var(--primary-color);
-  font-size: var(--text-xs);
   margin-left: 8px;
-  cursor: pointer;
-  font-weight: 500;
 }
 
 .text-bad { color: var(--status-bad); }
@@ -354,10 +322,6 @@ const saveProfile = async () => {
   font-weight: 700;
   color: var(--text-primary);
 }
-.divider-dot {
-  color: var(--text-muted);
-  font-size: 8px;
-}
 
 /* Feature tags */
 .feature-tags {
@@ -368,63 +332,19 @@ const saveProfile = async () => {
 .tag {
   padding: 2px 8px;
   border-radius: 99px;
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: capitalize;
 }
 .tag-green { background: #dcfce7; color: #166534; }
 .tag-blue { background: #dbeafe; color: #1e40af; }
 .tag-purple { background: #f3e8ff; color: #7c3aed; }
 .tag-muted { background: var(--bg-secondary); color: var(--text-muted); }
 
-.badge {
-  padding: 2px 8px;
-  border-radius: 99px;
-  font-size: 11px;
-  font-weight: 600;
-}
-.badge.tenant {
-  background: #eef2ff;
-  color: #4f46e5;
-}
-
 /* Modal Overlay */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-modal, 1050);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0,0,0,0.4);
-  backdrop-filter: blur(4px);
-  padding: 24px;
-}
 
-.modal-card {
-  background: white;
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-lg);
-  width: 100%;
-  max-width: 640px;
-  max-height: calc(100vh - 48px);
-  overflow-y: auto;
-  padding: 24px;
-}
 
-.modal-card h3 {
-  font-size: 18px;
-  font-weight: 700;
-  margin-bottom: 20px;
-  color: var(--text-primary);
-}
 
-.modal-card h4 {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin-bottom: 12px;
-}
 
 .form-section {
   margin-bottom: 12px;
@@ -440,32 +360,10 @@ const saveProfile = async () => {
   grid-template-columns: 1fr 1fr 1fr;
 }
 
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 label {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-
-.input-field {
-  padding: 10px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  font-size: 14px;
-}
-.input-field.code {
-  font-family: monospace;
-}
-.input-field:focus {
-  outline: none;
-  border-color: var(--primary-color);
-  box-shadow: 0 0 0 3px var(--primary-light);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
 }
 
 .divider {
@@ -497,16 +395,8 @@ label {
   accent-color: var(--primary-color);
 }
 
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  margin-top: 24px;
-}
-
 @media (max-width: 768px) {
-  .modal-overlay { padding: 12px; }
-  .modal-card { padding: 16px; max-height: calc(100vh - 24px); }
+  .modal-card { padding: 16px; }
   .form-row { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .form-row.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .form-row .input-field { min-width: 0; }

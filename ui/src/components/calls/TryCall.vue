@@ -3,17 +3,17 @@
     <h3>Try a call</h3>
     <p class="ch-hint">See what a call would do. Nothing rings.</p>
     <form class="form" @submit.prevent="run">
-      <label>From<input v-model="f.caller" class="ch-input" :placeholder="`Extension or ${locale.example}`"></label>
-      <label>Caller's name<input v-model="f.name" class="ch-input"></label>
+      <label>From<input v-model="f.caller" class="input-field ch-input" :placeholder="`Extension or ${locale.example}`"></label>
+      <label>Caller's name<input v-model="f.name" class="input-field ch-input"></label>
       <label>They called
-        <select v-model="f.called" class="ch-input">
+        <select v-model="f.called" class="input-field ch-input">
           <option value="">{{ mine ? 'Your' : "This extension's" }} extension</option>
           <option v-for="n in numbers" :key="n" :value="n">{{ n }}</option>
         </select>
       </label>
-      <label>When<input v-model="f.at" type="datetime-local" class="ch-input" title="Now, if empty"></label>
+      <label>When<input v-model="f.at" type="datetime-local" class="input-field ch-input" title="Now, if empty"></label>
       <label>{{ mine ? 'Your phones' : 'The phones here' }}
-        <select v-model="f.goes" class="ch-input">
+        <select v-model="f.goes" class="input-field ch-input">
           <option value="answered">are answered</option>
           <option value="no_answer">aren't answered</option>
           <option value="on_phone">are on a call</option>
@@ -92,7 +92,6 @@ async function run() {
 .try h3 { margin: 0 0 4px; font-size: 14px; }
 .form { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; align-items: end; margin-top: 14px; }
 .form label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; }
-.form .ch-input { font-weight: 400; }
 .form .ch-btn { justify-self: start; }
 .result { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border-color); font-size: 14px; }
 .result h4 { margin: 14px 0 6px; font-size: 13px; color: var(--text-muted); font-weight: 600; }

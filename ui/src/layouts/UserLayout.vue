@@ -274,7 +274,7 @@ const closeDropdowns = () => {
   position: relative;
   width: 68px; height: 50px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
   border: none; background: none; font-family: inherit; cursor: pointer; text-decoration: none;
-  border-radius: 8px; color: var(--text-muted); transition: all var(--transition-fast);
+  border-radius: 8px; color: var(--text-muted); transition: var(--transition-colors);
 }
 .nav-text { font-size: 11px; font-weight: 500; line-height: 1.2; }
 .more-nav { display: none; }
@@ -290,9 +290,9 @@ const closeDropdowns = () => {
 
 .user-avatar-container { position: relative; }
 .user-avatar {
-  width: 36px; height: 36px; background: linear-gradient(135deg, var(--primary-color), #818cf8); border-radius: 50%;
+  width: 36px; height: 36px; background: var(--bg-muted); border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
-  font-size: 12px; font-weight: 700; color: white; cursor: pointer; border: none;
+  font-size: 12px; font-weight: 600; color: var(--text-main); cursor: pointer; border: 1px solid var(--border-color);
 }
 
 .main-content { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
@@ -310,7 +310,7 @@ const closeDropdowns = () => {
   background: white; border: 1px solid var(--border-color);
   padding: 8px 14px; border-radius: 8px;
   font-size: 13px; font-weight: 600; color: var(--text-primary);
-  cursor: pointer; transition: all 0.2s;
+  cursor: pointer; transition: var(--transition-colors);
 }
 .queue-trigger:hover { background: var(--bg-app); border-color: var(--primary-color); }
 .queue-trigger.has-active { border-color: #22c55e; background: #f0fdf4; }
@@ -324,7 +324,7 @@ const closeDropdowns = () => {
 .dropdown-menu.queue-menu { width: 320px; right: 0; left: auto; }
 
 .queue-list-section { padding: 12px; }
-.section-header { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); margin-bottom: 10px; }
+.section-header { font-size: 12px; font-weight: 500; color: var(--text-muted); margin-bottom: 10px; }
 
 .queue-list { display: flex; flex-direction: column; gap: 6px; }
 
@@ -369,7 +369,6 @@ const closeDropdowns = () => {
 .icon-sm { width: 16px; height: 16px; color: var(--text-muted); }
 .icon-xs { width: 14px; height: 14px; color: var(--text-main); }
 .text-bad { color: var(--status-bad); }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; cursor: pointer; font-weight: 500; }
 
 @media (max-width: 768px) {
   .user-layout { flex-direction: column-reverse; height: 100dvh; }

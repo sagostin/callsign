@@ -30,6 +30,5 @@ const max = defineModel('max', { type: Number, default: 0 })
 <style scoped>
 .code-kind { display: flex; flex-direction: column; gap: 12px; }
 .lengths { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.input-field { width: 100%; box-sizing: border-box; padding: 9px 11px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 14px; background: #fff; }
-.input-field:focus { outline: none; border-color: var(--primary-color); box-shadow: 0 0 0 3px rgba(79, 70, 229, .12); }
+.input-field { width: 100%; }
 </style>

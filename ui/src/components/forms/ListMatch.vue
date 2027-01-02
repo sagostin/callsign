@@ -50,7 +50,6 @@ watch(side, (s) => {
 
 <style scoped>
 .list-match { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.input-field { width: 100%; box-sizing: border-box; padding: 9px 11px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 14px; background: #fff; }
-.input-field:focus { outline: none; border-color: var(--primary-color); box-shadow: 0 0 0 3px rgba(79, 70, 229, .12); }
+.input-field { width: 100%; }
 @media (max-width: 640px) { .list-match { grid-template-columns: 1fr; } }
 </style>

@@ -2,7 +2,7 @@
   <div class="sl">
     <header class="form-page-head">
       <div class="form-page-heading">
-        <router-link v-if="backTo" :to="backTo" class="form-page-back">← {{ backLabel }}</router-link>
+        <router-link v-if="backTo" :to="backTo" class="form-page-back"><ChevronLeft aria-hidden="true" />{{ backLabel }}</router-link>
         <h2 class="form-page-title">{{ title }}</h2>
         <p v-if="subtitle" class="form-page-subtitle">{{ subtitle }}</p>
       </div>
@@ -12,7 +12,7 @@
     <div class="sl-body">
       <label class="sl-pick">
         <span class="ff-label">Section</span>
-        <select :value="active" @change="pick">
+        <select class="input-field" :value="active" @change="pick">
           <optgroup v-for="g in groups" :key="g.title" :label="g.title">
             <option v-for="s in g.items" :key="s.id" :value="s.id">{{ s.label }}</option>
           </optgroup>
@@ -43,6 +43,7 @@
 //   <SettingsLayout title="Tenant Settings" :groups="[{ title, items: [{ id, label, icon }] }]" v-slot="{ section }">
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ChevronLeft } from 'lucide-vue-next'
 
 const props = defineProps({
   title: { type: String, required: true },
@@ -86,16 +87,11 @@ async function pick(e) {
 .sl-icon { width: 16px; height: 16px; flex-shrink: 0; }
 .sl-main { flex: 1; min-width: 0; max-width: 820px; }
 .sl-pick { display: none; }
-.form-page-back { text-decoration: none; }
 
 @media (max-width: 900px) {
   .sl-body { flex-direction: column; align-items: stretch; gap: var(--spacing-4); }
   .sl-nav { display: none; }
   .sl-main { max-width: none; }
   .sl-pick { display: flex; flex-direction: column; gap: 6px; }
-  .sl-pick select {
-    width: 100%; padding: 10px; font-size: 16px; color: var(--text-primary);
-    background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm);
-  }
 }
 </style>

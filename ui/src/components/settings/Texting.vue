@@ -51,7 +51,7 @@
         <p class="tx-intro">Remove someone only if they asked to get texts again some other way. Texting START does it for them.</p>
       </div>
       <p v-if="!optOuts.length" class="tx-empty">No one has opted out.</p>
-      <table v-else class="tx-table">
+      <table v-stack v-else class="tx-table">
         <thead><tr><th scope="col">Person</th><th scope="col">Your number</th><th scope="col">Texted</th><th scope="col">When</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>
           <tr v-for="o in optOuts" :key="o.id">
@@ -178,8 +178,7 @@ onMounted(load)
 .tx-saved { font-size: 13px; color: var(--status-good); }
 .tx-empty { margin: 0; text-align: center; color: var(--text-muted); font-size: 13px; padding: 18px; border: 1px dashed var(--border-color); border-radius: var(--radius-md); }
 .tx-table { width: 100%; border-collapse: collapse; font-size: 13px; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-card); }
-.tx-table th { text-align: left; font-weight: 600; font-size: 12px; color: var(--text-muted); padding: 8px 12px; border-bottom: 1px solid var(--border-color); }
-.tx-table td { padding: 8px 12px; border-top: 1px solid var(--border-color); vertical-align: middle; }
+.tx-table td { vertical-align: middle; }
 .tx-row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 @media (max-width: 640px) { .tx-usage { grid-template-columns: 1fr; } }

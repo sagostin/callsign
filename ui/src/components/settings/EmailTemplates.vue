@@ -240,18 +240,9 @@ onMounted(async () => {
   cursor: pointer; display: flex; align-items: center; gap: 6px; margin-bottom: -1px;
 }
 .kind-tab.active { color: var(--primary-color); border-bottom-color: var(--primary-color); }
-.badge {
-  font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px;
-  background: var(--primary-light); color: var(--primary-color);
-}
 .editor-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
 @media (max-width: 1100px) { .editor-grid { grid-template-columns: 1fr; } }
 .field-label { display: block; font-size: 12px; font-weight: 600; margin: 0 0 6px; color: var(--text-main); }
-.input-field {
-  padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm);
-  font-size: 14px; font-family: inherit; box-sizing: border-box;
-}
-.input-field:focus { outline: none; border-color: var(--primary-color); }
 .input-field.wide { width: 100%; margin-bottom: 14px; }
 .input-field.body { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.5; resize: vertical; }
 .warn { color: #b45309; font-size: 13px; margin: -6px 0 12px; }
@@ -265,18 +256,8 @@ onMounted(async () => {
 }
 .chip:hover { border-color: var(--primary-color); color: var(--primary-color); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.btn-primary {
-  background: var(--primary-color); color: white; border: none; padding: 8px 16px;
-  border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: 500; cursor: pointer;
-}
-.btn-secondary {
-  background: white; border: 1px solid var(--border-color); padding: 8px 16px; border-radius: var(--radius-sm);
-  font-size: var(--text-sm); font-weight: 500; color: var(--text-main); cursor: pointer;
-}
-.btn-primary:disabled, .btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: 13px; cursor: pointer; padding: 8px 4px; }
 .preview { border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: #f8fafc; padding: 14px; align-self: start; }
-.preview-label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); margin-bottom: 10px; }
+.preview-label { font-size: 12px; font-weight: 500; color: var(--text-muted); margin-bottom: 10px; }
 .preview-subject { font-weight: 600; font-size: 14px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border-color); word-break: break-word; }
 .preview-body { white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 13px; line-height: 1.5; margin: 0; }
 </style>

@@ -34,6 +34,27 @@
 | Tenants → a tenant, "Suspended" | Said the tenant can't make calls. Its phones still could. Now only emergency calls go out, and emergency services can call back for an hour |
 | "Gateway" | Now "trunk" wherever it means one. API and database names are unchanged. "SMS gateway" stays |
 
+## Look and phone review, 2027-01-01
+
+The same pages and the user portal, each at desktop and phone width: about 440 pictures, taken again after the changes.
+
+| Where | What changed |
+|---|---|
+| Every page | One set of buttons, fields, tabs, tables, badges, dialogs and empty states. Pages had their own copies that didn't match |
+| Every page | Gradients, coloured stripes, icons in tinted squares, doubled borders and subtitles that only repeated the title are gone |
+| Lists on a phone | Rows are cards with a label by each value, in place of a table to scroll sideways |
+| Long forms | The save bar sits at the very bottom. The form showed through below it |
+| Forms | 19 fields had no linked label. None now |
+| Numbers → a number, Scheduled calls | Laid out like the other forms |
+| Sign in, forgotten password, two-step | One plain card for all of them |
+| Softphone | "Call from" and its state in one line, larger text, call buttons of one size, and colleagues by name in recent calls |
+| Audio → System prompts | Recording a prompt in the browser failed |
+| Operator panel, dashboard | A call from a softphone or a desk phone showed the phone's login name. It shows the person |
+| Audit log | Opening the dial plan viewer was logged as a change |
+| Queues → a queue | Agents were all called "Extension". They have their names |
+
+The visual editors (IVR menus, call flows) still need a wide screen; on a phone they scroll and say so.
+
 ## What is left, by priority
 
 ### 1. Two pages for the same thing

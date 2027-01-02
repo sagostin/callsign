@@ -5,9 +5,9 @@
       <span title="Whoever answers presses 1 to take the call, so a mobile's own voicemail can't take it">Press 1</span><span></span>
     </div>
     <div v-for="(t, i) in rows" :key="i" class="nr-row" :class="{ turn: inTurn }">
-      <input v-model="t.number" class="ch-input" :placeholder="`Extension or ${locale.example}`" :aria-label="`Number ${i + 1}`" @change="t.confirm = isOutside(t.number)">
-      <label v-if="!inTurn" class="nr-num"><input v-model.number="t.delay" type="number" min="0" max="300" class="ch-input" :aria-label="`Start number ${i + 1} after`"> s</label>
-      <label class="nr-num"><input v-model.number="t.timeout" type="number" min="5" max="300" class="ch-input" :aria-label="`Ring number ${i + 1} for`"> s</label>
+      <input v-model="t.number" class="input-field ch-input" :placeholder="`Extension or ${locale.example}`" :aria-label="`Number ${i + 1}`" @change="t.confirm = isOutside(t.number)">
+      <label v-if="!inTurn" class="nr-num"><input v-model.number="t.delay" type="number" min="0" max="300" class="input-field ch-input" :aria-label="`Start number ${i + 1} after`"> s</label>
+      <label class="nr-num"><input v-model.number="t.timeout" type="number" min="5" max="300" class="input-field ch-input" :aria-label="`Ring number ${i + 1} for`"> s</label>
       <input v-model="t.confirm" type="checkbox" :aria-label="`Whoever answers number ${i + 1} presses 1`">
       <button type="button" class="ch-icon" :aria-label="`Remove number ${i + 1}`" @click="rows.splice(i, 1)"><X /></button>
     </div>

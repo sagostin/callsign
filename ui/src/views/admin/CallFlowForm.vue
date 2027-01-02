@@ -3,7 +3,7 @@
     :title="isNew ? 'New Call Flow' : 'Edit Call Flow'"
     subtitle="A number whose calls go to one of two or more destinations, switched by dialing a code or on the Call Flows page."
     back-to="/admin/call-flows?view=switches"
-    back-label="Back to Call Flows"
+    back-label="Call Flows"
     :loading="loading"
     :saving="saving"
     :dirty="dirty"

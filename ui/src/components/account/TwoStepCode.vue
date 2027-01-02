@@ -109,22 +109,4 @@ async function submit() {
   justify-content: space-between;
   margin-top: 16px;
 }
-.link-btn {
-  background: none;
-  border: none;
-  padding: 4px 0;
-  color: var(--primary-color, #6366f1);
-  font-size: 13px;
-  cursor: pointer;
-}
-.link-btn:hover { text-decoration: underline; }
-.error-banner {
-  background: rgba(239, 68, 68, 0.1);
-  border: 1px solid rgba(239, 68, 68, 0.3);
-  color: #ef4444;
-  padding: 10px 12px;
-  border-radius: 6px;
-  font-size: 13px;
-  margin-bottom: 16px;
-}
 </style>

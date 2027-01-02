@@ -15,7 +15,7 @@
         <p v-if="problems.name" class="ch-error" role="alert">{{ problems.name }}</p>
         <div class="pair">
           <label class="field">Name
-            <input v-model="d.name" class="ch-input" maxlength="80" :aria-invalid="!!problems.name">
+            <input v-model="d.name" class="input-field ch-input" maxlength="80" :aria-invalid="!!problems.name">
           </label>
           <fieldset class="field">
             <legend>Colour</legend>
@@ -39,7 +39,7 @@
       <section class="card">
         <header><h3>Ringing</h3><span class="who">{{ ringWho }}</span></header>
         <label class="field narrow">Ring for
-          <span class="unit"><input v-model="d.ring_timeout" type="number" min="5" max="300" class="ch-input" placeholder="Not set" :aria-invalid="!!problems.ring"> seconds</span>
+          <span class="unit"><input v-model="d.ring_timeout" type="number" min="5" max="300" class="input-field ch-input" placeholder="Not set" :aria-invalid="!!problems.ring"> seconds</span>
         </label>
         <p v-if="problems.ring" class="ch-error" role="alert">{{ problems.ring }}</p>
         <p class="ch-hint">Then the call goes on to “Nobody answers”. Leave empty to use the tenant's time.</p>
@@ -50,7 +50,7 @@
         <header><h3>Audio</h3></header>
         <InheritedSettings hide-groups scope="extension_profile" :settings="pick('call_handling.hold_music', 'call_handling.language')" :busy="saving" @set="settings.set" />
         <label class="field narrow">Ring tone name
-          <input v-model="d.ring_tone" class="ch-input" maxlength="40" spellcheck="false" placeholder="Not set" :aria-invalid="!!problems.tone">
+          <input v-model="d.ring_tone" class="input-field ch-input" maxlength="40" spellcheck="false" placeholder="Not set" :aria-invalid="!!problems.tone">
         </label>
         <p v-if="problems.tone" class="ch-error" role="alert">{{ problems.tone }}</p>
         <p class="ch-hint">Phones that have a ring set up for this name play it for calls to the extension itself. A ring tone from the number or ring group comes first. {{ who(d.ring_tone) }}.</p>
@@ -59,7 +59,7 @@
       <section class="card">
         <header><h3>Recording</h3><span class="who">{{ d.recording !== null ? 'Set here' : 'Left to the extension' }}</span></header>
         <label class="field">Record these extensions' calls
-          <select class="ch-input" v-model="d.recording">
+          <select class="input-field ch-input" v-model="d.recording">
             <option :value="null">Up to each extension, or the tenant's default</option>
             <option :value="true">Always, every call</option>
             <option :value="false">Never</option>
@@ -75,7 +75,7 @@
       <section class="card">
         <header><h3>Voicemail</h3><span class="who">{{ d.voicemail !== null ? 'Set here' : 'Left to the extension' }}</span></header>
         <label class="field">Voicemail
-          <select class="ch-input" v-model="d.voicemail">
+          <select class="input-field ch-input" v-model="d.voicemail">
             <option :value="null">Up to each extension</option>
             <option :value="true">Always on</option>
             <option :value="false">Always off</option>
@@ -88,14 +88,14 @@
       <section class="card">
         <header><h3>Calling out</h3><span class="who">{{ d.class_of_service_id ? 'Set here, unless the extension has its own' : 'Left to the extension' }}</span></header>
         <label class="field">Class of service
-          <select class="ch-input" v-model="d.class_of_service_id">
+          <select class="input-field ch-input" v-model="d.class_of_service_id">
             <option :value="0">Left to the extension</option>
             <option v-for="c in classes" :key="c.id" :value="c.id">{{ classChoice(c) }}</option>
           </select>
         </label>
         <p class="ch-hint">The outside calls these extensions may make. Emergency numbers always work. <router-link to="/admin/classes-of-service">Manage classes of service</router-link></p>
         <label class="field">Tags
-          <input v-model="d.tags" class="ch-input" placeholder="sales, floor-2" spellcheck="false">
+          <input v-model="d.tags" class="input-field ch-input" placeholder="sales, floor-2" spellcheck="false">
         </label>
         <p class="ch-hint">Separated by commas. These extensions count as having them in <router-link to="/admin/routing-rules">routing rules</router-link>. API keys go by an extension's own tags only.</p>
         <label class="ch-check"><input type="checkbox" v-model="d.forward_outside"> Forward calls outside the PBX</label>
@@ -125,10 +125,10 @@
         <p class="ch-hint">What people outside see when these extensions call them.</p>
         <div class="pair">
           <label class="field">Name
-            <input v-model="d.outbound_caller_id_name" class="ch-input" maxlength="40" placeholder="Not set">
+            <input v-model="d.outbound_caller_id_name" class="input-field ch-input" maxlength="40" placeholder="Not set">
           </label>
           <label class="field">Number
-            <input v-model="d.outbound_caller_id_number" class="ch-input" inputmode="tel" list="profile-numbers" placeholder="Not set">
+            <input v-model="d.outbound_caller_id_number" class="input-field ch-input" inputmode="tel" list="profile-numbers" placeholder="Not set">
           </label>
         </div>
         <datalist id="profile-numbers"><option v-for="n in numbers" :key="n.id" :value="n.destination_number">{{ n.description || '' }}</option></datalist>
@@ -138,13 +138,13 @@
         <header><h3>Emergency calls</h3><span class="who">{{ who(d.location_id || d.emergency_caller_id_number) }}</span></header>
         <p class="ch-hint">Set these only if every phone with this profile is in the same place. Responders and the people alerted are told where that is.</p>
         <label class="field">Location
-          <select v-model="d.location_id" class="ch-input">
+          <select v-model="d.location_id" class="input-field ch-input">
             <option :value="0">Left to the extension, or the default location</option>
             <option v-for="l in locations" :key="l.id" :value="l.id">{{ placeText(l) }}</option>
           </select>
         </label>
         <label class="field">Callback number
-          <input v-model="d.emergency_caller_id_number" class="ch-input" inputmode="tel" list="profile-numbers" placeholder="The location's own number">
+          <input v-model="d.emergency_caller_id_number" class="input-field ch-input" inputmode="tel" list="profile-numbers" placeholder="The location's own number">
         </label>
         <p class="ch-hint">Shown on emergency calls so responders can call back. An extension with a location of its own is somewhere else, so it uses neither of these.</p>
       </section>
@@ -154,17 +154,17 @@
         <p class="ch-hint">For each extension by itself. 0 is no limit.</p>
         <div class="pair">
           <label class="field">Calls at once
-            <input v-model="d.max_calls" type="number" min="0" max="1000" class="ch-input" placeholder="Not set" :aria-invalid="!!problems.limits">
+            <input v-model="d.max_calls" type="number" min="0" max="1000" class="input-field ch-input" placeholder="Not set" :aria-invalid="!!problems.limits">
           </label>
           <label class="field">Phones signed in
-            <input v-model="d.max_phones" type="number" min="0" max="1000" class="ch-input" placeholder="Not set" :aria-invalid="!!problems.limits">
+            <input v-model="d.max_phones" type="number" min="0" max="1000" class="input-field ch-input" placeholder="Not set" :aria-invalid="!!problems.limits">
           </label>
         </div>
         <p v-if="problems.limits" class="ch-error" role="alert">{{ problems.limits }}</p>
         <p class="ch-hint">At its limit of calls an extension is busy to callers and can't call out. Emergency calls always go through. Allow 2 or more for transfers and call waiting.</p>
         <p class="ch-hint">Phones count when they sign in with the extension's SIP password, and any more are refused. The portal and apps don't count.</p>
         <label class="field">Allowed addresses
-          <input v-model="d.allowed_addresses" class="ch-input" spellcheck="false" autocapitalize="off" placeholder="Anywhere" :aria-invalid="!!problems.addresses">
+          <input v-model="d.allowed_addresses" class="input-field ch-input" spellcheck="false" autocapitalize="off" placeholder="Anywhere" :aria-invalid="!!problems.addresses">
         </label>
         <p v-if="problems.addresses" class="ch-error" role="alert">{{ problems.addresses }}</p>
         <p class="ch-hint">Where phones with the SIP password may sign in and call from, such as 203.0.113.7 or 203.0.113.0/24, separated by commas. Anywhere else a phone can't call at all, not even emergency numbers, and saving signs it out. An extension that may be anywhere says “any”. The portal and apps work from everywhere.</p>
@@ -173,7 +173,7 @@
       <section class="card">
         <header><h3>Billing</h3><span class="who">{{ who(d.account_code) }}</span></header>
         <label class="field">Account code
-          <input v-model="d.account_code" class="ch-input" maxlength="40" spellcheck="false" placeholder="Not set">
+          <input v-model="d.account_code" class="input-field ch-input" maxlength="40" spellcheck="false" placeholder="Not set">
         </label>
         <p class="ch-hint">Put on these extensions' call records, so a billing system can charge the right account.</p>
       </section>
@@ -185,10 +185,10 @@
         <h4>Call pickup</h4>
         <div class="pair">
           <label class="field">Pickup groups they are in
-            <input v-model="d.call_group" class="ch-input" spellcheck="false" placeholder="Not set">
+            <input v-model="d.call_group" class="input-field ch-input" spellcheck="false" placeholder="Not set">
           </label>
           <label class="field">Groups they pick up from
-            <input v-model="d.pickup_group" class="ch-input" spellcheck="false" :placeholder="d.call_group ? 'The same groups' : 'Not set'">
+            <input v-model="d.pickup_group" class="input-field ch-input" spellcheck="false" :placeholder="d.call_group ? 'The same groups' : 'Not set'">
           </label>
         </div>
         <p class="ch-hint">Separated by commas. Members can answer each other's ringing calls. An extension with groups of its own uses those instead.</p>

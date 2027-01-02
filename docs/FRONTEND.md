@@ -18,7 +18,7 @@ ui/
     ├── main.js            # Vue app bootstrap
     ├── App.vue            # Root component
     ├── router.js          # Every page, and the guards
-    ├── style.css, styles/ # Variables, layout, forms
+    ├── styles/            # Variables, components, layout, forms, sign-in
     ├── services/          # State and logic without a page: api, auth, access, phone, …
     ├── composables/       # use… functions that pages share
     ├── utils/             # Small helpers
@@ -216,6 +216,28 @@ Dedicated form views (e.g., `IVRMenuForm.vue`, `QueueForm.vue`, `ExtensionDetail
 - Validation
 - What belongs to the item (e.g., queue agents)
 - Asking before leaving with unsaved changes
+
+## Styling
+
+Shared looks live in `src/styles/components.css`. A page's own `<style scoped>` only places things; before writing a button, card, table or badge there, use the shared one.
+
+| For | Use |
+|---|---|
+| Page title and its buttons | `.view-header` with `.header-actions`. One `.btn-primary` a page, the rest `.btn-secondary` |
+| Search and filters above a list | `.filter-bar` |
+| Figures across the top | `.stats-row` |
+| Tabs | `.tabs` with `.tab` |
+| Lists | `DataTable`, or a plain table in `.table-wrap`. Row actions are `.btn-link`, in words. On a plain table `v-stack` turns each row into a card on phones |
+| States | `StatusBadge`, or `.badge-*`. The word is always there; colour only repeats it |
+| Nothing to show | `.empty-state` (with `.card-empty` outside a card), only once loading is done, with the button that adds the first one |
+| Create and edit pages | `FormPage`, `FormSection` and `FormField`, with the save bar at the bottom |
+| Sign-in pages | `styles/auth.css` |
+
+Colours, spacing and text sizes are the variables in `styles/variables.css`. Use sentence case for text, and `var(--font-mono)` only for what is typed or copied exactly, such as codes and addresses.
+
+Leave out gradients, coloured stripes on edges, icons in tinted squares, a border inside a border, arrows after link text, and subtitles that repeat the title.
+
+Look at a changed page 1440 and 390 pixels wide, with data and without. `ui/screens` takes every page, tab and form at both sizes and lists faults such as a field without a label or a page that scrolls sideways.
 
 ## Saving
 

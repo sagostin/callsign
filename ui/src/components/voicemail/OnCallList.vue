@@ -193,6 +193,7 @@ const save = async () => {
 </script>
 
 <style scoped>
+.form-group { margin-bottom: 16px; }
 .overlay { position: fixed; inset: 0; z-index: var(--z-modal, 1050); display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.5); }
 .card { background: white; border-radius: var(--radius-md); width: 100%; max-width: 680px; max-height: 90vh; display: flex; flex-direction: column; }
 form { display: flex; flex-direction: column; min-height: 0; }
@@ -203,7 +204,7 @@ h3 { margin: 0; font-size: 16px; font-weight: 700; }
 h4 { margin: 24px 0 8px; font-size: 14px; font-weight: 600; }
 .body { padding: 20px; overflow-y: auto; }
 .check { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; cursor: pointer; }
-.hint { display: block; margin: 6px 0; font-size: 12px; line-height: 1.5; color: var(--text-muted); max-width: 65ch; }
+.hint { max-width: 65ch; }
 .people { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .people li { display: grid; grid-template-columns: 1fr 1.4fr 140px auto; gap: 8px; align-items: center; }
 .row-btns { display: flex; }
@@ -212,15 +213,8 @@ h4 { margin: 24px 0 8px; font-size: 14px; font-weight: 600; }
 .icon-btn:disabled { opacity: 0.3; cursor: not-allowed; }
 .icon-btn svg { width: 16px; height: 16px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0 16px; margin-top: 20px; }
-.form-group { margin-bottom: 12px; min-width: 0; }
-.form-group label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 6px; }
-.input-field { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 6px; background: white; font: inherit; font-size: 13px; box-sizing: border-box; }
-.input-field:focus { border-color: var(--primary-color); outline: none; }
-.btn-primary, .btn-secondary { padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; border: none; }
-.btn-primary { background: var(--primary-color); color: white; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); }
-.btn-primary:disabled, .btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; font-weight: 500; cursor: pointer; }
+.form-group { min-width: 0; }
+.input-field { width: 100%; min-width: 0; }
 .form-error { font-size: 13px; color: #b91c1c; }
 @media (max-width: 640px) {
   .people li { grid-template-columns: 1fr 1fr; padding-bottom: 12px; border-bottom: 1px solid var(--border-color); }

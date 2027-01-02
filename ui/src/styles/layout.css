@@ -60,14 +60,13 @@
   width: 40px;
   height: 40px;
   background: var(--bg-card);
-  border: 1px solid var(--border-color);
+  border: none;
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
   cursor: pointer;
   align-items: center;
   justify-content: center;
   color: var(--text-primary);
-  transition: all var(--transition-fast);
+  transition: var(--transition-colors);
 }
 
 .mobile-toggle:hover {
@@ -84,7 +83,6 @@
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(2px);
   z-index: calc(var(--z-sticky) - 1);
   animation: fadeIn var(--transition-fast) ease-out;
 }
@@ -139,14 +137,16 @@
     bottom: 0;
     width: min(280px, 85vw);
     transform: translateX(-100%);
-    transition: transform var(--transition-slow);
-    box-shadow: var(--shadow-2xl);
+    transition: transform var(--transition-slow), visibility var(--transition-slow);
+    visibility: hidden; /* out of reach of the keyboard, and no shadow at the edge */
     /* above the top bar, and clear of the menu button that stays on top */
     z-index: calc(var(--z-sticky) + 5);
     padding-top: 56px;
   }
 
   .mobile-nav-open .layout-sidebar {
+    visibility: visible;
+    box-shadow: var(--shadow-2xl);
     transform: translateX(0);
   }
 

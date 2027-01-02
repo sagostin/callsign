@@ -3,7 +3,6 @@
     <div class="view-header">
       <div class="header-content">
         <h2>Fax Server</h2>
-        <p class="text-muted text-sm">Manage virtual fax machines and view fax logs.</p>
       </div>
       <div class="header-actions">
         <button class="btn-secondary" @click="showComposeModal = true">
@@ -15,11 +14,11 @@
       </div>
     </div>
 
-    <div class="page-tabs" role="tablist">
-      <button role="tab" :aria-selected="pageView === 'boxes'" :class="{ active: pageView === 'boxes' }" @click="pageView = 'boxes'">Fax boxes</button>
-      <button role="tab" :aria-selected="pageView === 'live'" :class="{ active: pageView === 'live' }" @click="pageView = 'live'">Live</button>
-      <button role="tab" :aria-selected="pageView === 'delivery'" :class="{ active: pageView === 'delivery' }" @click="pageView = 'delivery'">Delivery</button>
-      <button role="tab" :aria-selected="pageView === 'policy'" :class="{ active: pageView === 'policy' }" @click="pageView = 'policy'">Negotiation</button>
+    <div class="tabs" role="tablist">
+      <button role="tab" class="tab" :aria-selected="pageView === 'boxes'" :class="{ active: pageView === 'boxes' }" @click="pageView = 'boxes'">Fax boxes</button>
+      <button role="tab" class="tab" :aria-selected="pageView === 'live'" :class="{ active: pageView === 'live' }" @click="pageView = 'live'">Live</button>
+      <button role="tab" class="tab" :aria-selected="pageView === 'delivery'" :class="{ active: pageView === 'delivery' }" @click="pageView = 'delivery'">Delivery</button>
+      <button role="tab" class="tab" :aria-selected="pageView === 'policy'" :class="{ active: pageView === 'policy' }" @click="pageView = 'policy'">Negotiation</button>
     </div>
 
     <FaxLive v-if="pageView === 'live'" @view="handleViewFax" />
@@ -31,7 +30,7 @@
     <div class="stats-row">
       <div class="stat-card">
         <div class="stat-value">{{ servers.length }}</div>
-        <div class="stat-label">Fax Boxes</div>
+        <div class="stat-label">Fax boxes</div>
       </div>
       <div class="stat-card">
         <div class="stat-value">{{ totalInbox }}</div>
@@ -39,7 +38,7 @@
       </div>
       <div class="stat-card">
         <div class="stat-value">{{ totalSent }}</div>
-        <div class="stat-label">Sent Today</div>
+        <div class="stat-label">Sent today</div>
       </div>
       <button type="button" class="stat-card stat-link" :class="{ alert: pendingCount > 0 }" @click="pageView = 'live'">
         <div class="stat-value">{{ pendingCount }}</div>
@@ -48,7 +47,10 @@
     </div>
 
     <!-- Layout -->
-    <div class="fax-layout">
+    <div v-if="!servers.length" class="empty-state card-empty">
+      <p>Add a fax box to receive faxes. To receive on a number, point the number (or an IVR option) at the box.</p>
+    </div>
+    <div v-else class="fax-layout">
       <!-- Sidebar -->
       <div class="fax-sidebar">
         <div class="sidebar-header">Fax Boxes</div>
@@ -59,9 +61,6 @@
           :class="{ active: activeServer?.id === server.id }"
           @click="activeServer = server"
         >
-          <div class="server-icon">
-            <PrinterIcon />
-          </div>
           <div class="server-info">
             <div class="server-name">{{ server.name }}</div>
             <div class="server-did">{{ server.did }}</div>
@@ -71,10 +70,7 @@
       </div>
 
       <!-- Main Area -->
-      <div class="fax-main" v-if="!activeServer">
-        <p class="fax-empty">Add a fax box to receive faxes. To receive on a number, point the number (or an IVR option) at the box.</p>
-      </div>
-      <div class="fax-main" v-else>
+      <div v-if="activeServer" class="fax-main">
         <div class="server-header">
           <div class="server-details">
             <h3>{{ activeServer.name }}</h3>
@@ -106,7 +102,7 @@
 
         <!-- Inbox Tab -->
         <div class="tab-content" v-if="activeTab === 'inbox'">
-          <table class="fax-table">
+          <table v-stack class="fax-table">
             <thead>
               <tr>
                 <th></th>
@@ -141,7 +137,7 @@
 
         <!-- Sent Tab -->
         <div class="tab-content" v-if="activeTab === 'sent'">
-          <table class="fax-table">
+          <table v-stack class="fax-table">
             <thead>
               <tr>
                 <th>To</th>
@@ -195,10 +191,10 @@ import { askFirst } from '@/composables/useAsk'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
 import { 
-  Plus as PlusIcon, Send as SendIcon, Printer as PrinterIcon, Phone as PhoneIcon,
+  Plus as PlusIcon, Send as SendIcon, Phone as PhoneIcon,
   Mail as MailIcon, Settings as SettingsIcon, Inbox as InboxIcon, Eye as EyeIcon,
   Download as DownloadIcon, Trash2 as TrashIcon, RefreshCw as RefreshIcon, X as XIcon,
-  Forward as ForwardIcon,
+  Forward as ForwardIcon
 } from 'lucide-vue-next'
 import { faxAPI } from '@/services/api'
 import FaxViewer from '@/components/fax/FaxViewer.vue'
@@ -333,34 +329,14 @@ const handleRetryFax = async (faxId) => {
 .fax-flag { margin-left: 8px; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: #e0e7ff; color: #3730a3; }
 .fax-flag.warn { background: #fef3c7; color: #92400e; }
 .fax-flag.bad { background: #fee2e2; color: #991b1b; }
-.view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
-.header-content h2 { margin: 0 0 4px; }
-.header-actions { display: flex; gap: 8px; }
-.btn-primary, .btn-secondary { display: flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; border: none; }
-.btn-primary { background: var(--primary-color); color: white; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); }
-.btn-icon { width: 14px; height: 14px; }
 
-.stats-row { display: flex; gap: 16px; margin-bottom: 20px; }
-.stat-card { flex: 1; background: white; border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; text-align: center; }
-.stat-card.alert { border-color: #f59e0b; background: #fffbeb; }
-.stat-link { font: inherit; cursor: pointer; }
-.stat-link:hover { border-color: var(--primary-color); }
-.stat-value { font-size: 28px; font-weight: 700; color: var(--text-primary); }
-.stat-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; margin-top: 4px; }
-
-.page-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border-color); margin-bottom: 16px; }
-.page-tabs button { background: none; border: none; border-bottom: 2px solid transparent; padding: 8px 14px; font-size: 13px; font-weight: 500; color: var(--text-muted); cursor: pointer; margin-bottom: -1px; }
-.page-tabs button.active { color: var(--primary-color); border-bottom-color: var(--primary-color); }
 .fax-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 20px; min-height: 400px; }
 
 .fax-sidebar { background: white; border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; }
-.sidebar-header { background: #f8fafc; padding: 12px 16px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); border-bottom: 1px solid var(--border-color); }
-.server-item { display: flex; align-items: center; gap: 12px; padding: 12px 16px; cursor: pointer; border-bottom: 1px solid var(--border-color); transition: all 0.2s; }
+.sidebar-header { padding: 12px 16px; font-size: 12px; font-weight: 500; color: var(--text-muted); border-bottom: 1px solid var(--border-color); }
+.server-item { display: flex; align-items: center; gap: 12px; padding: 12px 16px; cursor: pointer; border-bottom: 1px solid var(--border-color); transition: var(--transition-colors); }
 .server-item:hover { background: #f8fafc; }
-.server-item.active { background: #eff6ff; border-left: 3px solid var(--primary-color); }
-.server-icon { width: 32px; height: 32px; background: #f1f5f9; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: var(--text-muted); }
-.server-icon svg { width: 16px; height: 16px; }
+.server-item.active { background: #eff6ff; }
 .server-info { flex: 1; }
 .server-name { font-size: 13px; font-weight: 600; color: var(--text-primary); }
 .server-did { font-size: 11px; color: var(--text-muted); }
@@ -372,52 +348,26 @@ const handleRetryFax = async (faxId) => {
 .server-meta { display: flex; gap: 16px; font-size: 12px; color: var(--text-muted); }
 .server-meta span { display: flex; align-items: center; gap: 4px; }
 .server-meta svg { width: 12px; height: 12px; }
-.btn-icon-sm { width: 32px; height: 32px; background: white; border: 1px solid var(--border-color); border-radius: 6px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text-muted); }
-.btn-icon-sm:hover { color: var(--primary-color); border-color: var(--primary-color); }
-.btn-icon-sm svg { width: 14px; height: 14px; }
-
-.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border-color); }
-.tab { display: flex; align-items: center; gap: 6px; padding: 10px 16px; background: transparent; border: 1px solid transparent; border-bottom: none; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--text-muted); border-radius: 6px 6px 0 0; }
-.tab.active { background: white; border-color: var(--border-color); color: var(--primary-color); margin-bottom: -1px; }
-.tab-icon { width: 14px; height: 14px; }
-.tab-content { background: white; border: 1px solid var(--border-color); border-top: none; padding: 20px; border-radius: 0 0 8px 8px; flex: 1; overflow-x: auto; }
 
 .fax-table { width: 100%; border-collapse: collapse; }
-.fax-table th { text-align: left; padding: 10px 12px; font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); border-bottom: 1px solid var(--border-color); }
-.fax-table td { padding: 12px 10px; border-bottom: 1px solid var(--border-color); font-size: 13px; }
 .fax-table tr:hover { background: #f8fafc; }
 .fax-table tr.unread { font-weight: 600; background: #fefce8; }
 .caller-id { font-family: monospace; }
 .actions-cell { white-space: nowrap; }
 .actions-cell .btn-link { display: inline-flex; margin-right: 8px; padding: 0; vertical-align: middle; }
-.btn-link { display: flex; align-items: center; gap: 4px; background: none; border: none; color: var(--primary-color); font-size: 11px; font-weight: 500; cursor: pointer; }
-.btn-link svg { width: 12px; height: 12px; }
-.btn-link.danger { color: #ef4444; }
 .status-pill { font-size: 10px; font-weight: 600; padding: 3px 8px; border-radius: 4px; }
 .fax-table .nowrap { white-space: nowrap; }
 .fax-table .status-cell { min-width: 120px; }
 
-
 /* Modal */
-.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 100; display: flex; align-items: center; justify-content: center; }
-.modal-card { background: white; border-radius: 12px; width: 90%; max-width: 480px; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { margin: 0; font-size: 16px; }
-.close-btn { width: 28px; height: 28px; border: none; background: #f1f5f9; border-radius: 6px; font-size: 18px; cursor: pointer; }
-.modal-body { padding: 20px; }
-.modal-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
+.modal-card { width: 90%; max-width: 480px; }
 .file-upload { border: 2px dashed var(--border-color); border-radius: 8px; padding: 24px; text-align: center; }
 .file-upload input { display: none; }
 .file-label { color: var(--text-muted); cursor: pointer; font-size: 13px; }
 
 @media (max-width: 760px) {
-  .view-header { flex-wrap: wrap; gap: 12px; }
-  .stats-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .fax-layout { grid-template-columns: minmax(0, 1fr); min-height: 0; }
   .server-header { gap: 12px; }
   .server-meta { flex-wrap: wrap; gap: 4px 16px; }
-  .btn-icon-sm { flex-shrink: 0; }
-  .tabs { overflow-x: auto; }
-  .tab { flex-shrink: 0; padding: 10px 12px; }
 }
 </style>

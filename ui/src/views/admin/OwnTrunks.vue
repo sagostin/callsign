@@ -19,7 +19,7 @@
       <p v-if="limit && sendTo" class="text-muted text-sm">If your carrier sends calls to an address instead of having you register, give it <code>{{ sendTo }}</code>.</p>
       <p v-if="!trunks.length && limit" class="note plain">No trunks yet.</p>
       <div v-if="trunks.length" class="table-wrap">
-        <table class="rules">
+        <table v-stack class="rules">
           <thead><tr><th>Trunk</th><th>Carrier</th><th>Status</th><th>Used by</th><th><span class="sr-only">Actions</span></th></tr></thead>
           <tbody>
             <tr v-for="t in trunks" :key="t.id">
@@ -202,37 +202,19 @@ onBeforeUnmount(() => { clearTimeout(later); window.removeEventListener('keydown
 </script>
 
 <style scoped>
-.view-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: var(--spacing-lg); }
 .intro { max-width: 72ch; }
-.btn-primary, .btn-secondary { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
-.btn-primary { background: var(--primary-color); color: #fff; border: none; }
-.btn-secondary { background: #fff; color: var(--text-main); border: 1px solid var(--border-color); }
-.btn-primary:disabled, .btn-secondary:disabled { opacity: .5; cursor: not-allowed; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; font-weight: 500; cursor: pointer; }
-.btn-link.danger { color: #dc2626; }
-.btn-close { background: none; border: none; font-size: 14px; cursor: pointer; color: var(--text-muted); }
 .note { padding: 12px 14px; border-radius: 8px; font-size: 13px; background: #fffbeb; color: #92400e; margin: 0 0 12px; }
 .note.plain { background: #f8fafc; color: var(--text-muted); }
-.table-wrap { overflow-x: auto; border: 1px solid var(--border-color); border-radius: 8px; background: #fff; }
 .rules { width: 100%; border-collapse: collapse; }
-.rules th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); padding: 8px 12px; border-bottom: 1px solid var(--border-color); }
-.rules td { padding: 10px 12px; border-bottom: 1px solid var(--border-color); vertical-align: top; font-size: 13px; }
-.rules tr:last-child td { border-bottom: none; }
+.rules td { vertical-align: top; }
 .actions { white-space: nowrap; text-align: right; }
 .sub { display: block; font-size: 12px; color: var(--text-muted); }
 .form-error { color: #b91c1c; font-size: 13px; }
-.input-field { width: 100%; box-sizing: border-box; padding: 9px 11px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 14px; background: #fff; }
-.input-field.code { font-family: ui-monospace, monospace; }
-.input-field:focus { outline: none; border-color: var(--primary-color); box-shadow: 0 0 0 3px rgba(79, 70, 229, .12); }
-.modal-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .5); display: flex; align-items: center; justify-content: center; z-index: 2000; padding: 16px; }
-.modal-card { background: #fff; border-radius: 8px; width: 620px; max-width: 100%; max-height: 90vh; overflow-y: auto; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 18px 22px 12px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { margin: 0; }
-.modal-body { padding: 16px 22px; display: flex; flex-direction: column; gap: 12px; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--border-color); }
+.input-field { width: 100%; }
+.modal-card { width: 620px; max-width: 100%; }
+.modal-body { display: flex; flex-direction: column; gap: 12px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .help { font-size: 12px; color: var(--text-muted); }
-@media (max-width: 640px) { .view-header { flex-direction: column; } }
 .sub.warn { color: #b45309; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .headers-note { margin: 0 0 10px; }

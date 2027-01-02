@@ -148,7 +148,7 @@ const save = async () => {
 .ph-form h3 { grid-column: 1 / -1; margin: 0; font-size: 16px; overflow-wrap: anywhere; }
 .ph-form h4 { margin: 0 0 8px; font-size: var(--text-sm); }
 .wide { grid-column: 1 / -1; min-width: 0; }
-.input-field { width: 100%; padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font: inherit; font-size: var(--text-sm); background: white; box-sizing: border-box; }
+.input-field { width: 100%; }
 .pieces { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .piece { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--bg-app, #f8fafc); }
 .piece-head { display: flex; align-items: center; gap: 6px; }
@@ -156,7 +156,6 @@ const save = async () => {
 .piece > .field-group { margin: 0; max-width: 360px; }
 .step { width: 30px; height: 30px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: white; cursor: pointer; }
 .step:disabled { opacity: .4; cursor: default; }
-.btn-link { background: none; border: none; padding: 4px; font-size: var(--text-xs); font-weight: 500; cursor: pointer; }
 .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 10px; }
 .pair label { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-xs); font-weight: 600; color: var(--text-muted); min-width: 0; }
 .pair .input-field { font-weight: 400; color: var(--text-primary); }

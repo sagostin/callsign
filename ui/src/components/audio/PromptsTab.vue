@@ -3,7 +3,7 @@
     ? 'The phrases the phone system says by itself, such as "Please enter your PIN". Replace one and every tenant hears yours, except those that have replaced it themselves.'
     : 'The phrases the phone system says by itself, such as "Please enter your PIN". Replace one and only your callers hear yours.' }}</p>
 
-  <div class="panel">
+  <div class="listing">
     <div class="bar">
       <input v-model="search" type="search" class="input-field search" placeholder="Search prompts, such as password…" aria-label="Search prompts">
       <select v-model="group" class="input-field" aria-label="Show">
@@ -43,7 +43,7 @@
       <p class="text-muted text-sm">{{ system ? 'Every tenant hears it from the next call.' : 'Your callers hear it from the next call.' }} You can restore the original at any time.</p>
       <AudioDrop :picked="audio?.name || ''" @files="([f]) => pick(f)" />
       <p class="text-muted text-sm or">or record it now</p>
-      <AudioRecorder @record-complete="(b) => { audio = new File([b], 'Your recording') }" />
+      <AudioRecorder @record-complete="recorded" />
       <div class="buttons">
         <button type="button" class="btn-secondary" @click="box.close()">Cancel</button>
         <button type="submit" class="btn-primary" :disabled="!audio || !!busy">{{ busy ? 'Replacing…' : 'Replace' }}</button>
@@ -69,6 +69,8 @@ const { playing, toggle, stop } = useAudioPlayer()
 
 const list = ref([])
 const packs = ref([])
+// Here, as a template can't reach File.
+const recorded = (blob) => { audio.value = new File([blob], 'Your recording') }
 const pack = ref('')
 const loading = ref(true)
 const error = ref('')

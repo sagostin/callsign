@@ -1,92 +1,53 @@
 <template>
-  <div class="view-header">
-    <div class="header-left">
-      <button class="back-link" @click="$router.push('/admin/routing')">← Numbers</button>
-      <h2>{{ number ? formatPhoneNumber(number.destination_number) : 'Edit number' }}</h2>
-    </div>
-    <div class="header-actions" v-if="number">
-      <router-link class="flow-link" :to="{ path: '/admin/call-flows', query: { from: `number:${number.id}` } }">See its call flow</router-link>
-      <button v-if="number.own_trunk_id || mayAdd" class="btn-danger" @click="removeNumber">Remove number</button>
-    </div>
-  </div>
+  <FormPage
+    :title="number ? formatPhoneNumber(number.destination_number) : 'Edit number'"
+    :subtitle="number && !number.own_trunk_id && !mayAdd ? 'Your provider manages this number. You choose where it rings; ask them to change or remove it.' : ''"
+    back-to="/admin/routing" back-label="Numbers"
+    :loading="loading" :saving="saving" :disabled="!number" :error="error || ''" @save="saveChanges"
+  >
+    <template v-if="number" #header-actions>
+      <router-link class="btn-secondary" :to="{ path: '/admin/call-flows', query: { from: `number:${number.id}` } }">See its call flow</router-link>
+      <button v-if="number.own_trunk_id || mayAdd" type="button" class="btn-danger-outline" @click="removeNumber">Remove number</button>
+    </template>
 
-  <div class="form-container">
-    <div v-if="loading" class="loading-state">Loading number…</div>
-    <div v-else-if="error" class="error-state">{{ error }}</div>
-
-    <template v-else>
-      <p v-if="!number.own_trunk_id && !mayAdd" class="field-help">Your provider manages this number. You choose where it rings; ask them to change or remove it.</p>
-      <div class="form-section">
-        <h3>Calls to this number</h3>
-        <div v-if="number.own_trunk_id && ownTrunks.length > 1" class="form-group">
-          <label for="num-trunk">Arrives on</label>
+    <template v-if="number">
+      <FormSection title="Calls to this number">
+        <FormField v-if="number.own_trunk_id && ownTrunks.length > 1" label="Arrives on" for="num-trunk" full>
           <select id="num-trunk" v-model="form.ownTrunkId" class="input-field">
             <option v-for="t in ownTrunks" :key="t.id" :value="t.id">{{ t.name }}</option>
           </select>
-        </div>
-        <div class="form-group">
-          <label>Send calls to</label>
-          <DestinationPicker
-            v-model:type="form.destinationType"
-            v-model:target="form.destinationTarget"
-            label="Routing destination"
-          />
-        </div>
+        </FormField>
+        <FormField label="Send calls to" full>
+          <DestinationPicker v-model:type="form.destinationType" v-model:target="form.destinationTarget" label="Routing destination" />
+        </FormField>
+        <FormField label="Description" for="num-desc" optional full>
+          <input id="num-desc" v-model="form.description" type="text" class="input-field" placeholder="Main line">
+        </FormField>
+        <FormField label="Caller name prefix" for="num-cid" optional hint="Added in front of the caller's name, so whoever answers knows which number was called.">
+          <input id="num-cid" v-model="form.callerIdNamePrefix" type="text" class="input-field" placeholder="Sales: ">
+        </FormField>
+        <FormField label="Ring tone name" for="num-tone" optional hint="Phones that have a ring set up for this name use it. A ring group's own ring tone comes first.">
+          <input id="num-tone" v-model="form.alertInfo" type="text" class="input-field" maxlength="40" placeholder="sales">
+        </FormField>
+        <label class="check"><input v-model="form.recordEnabled" type="checkbox"> Record calls to this number</label>
+        <label class="check"><input v-model="form.enabled" type="checkbox"> Enabled</label>
+      </FormSection>
 
-        <div class="form-group">
-          <label for="num-desc">Description</label>
-          <input id="num-desc" v-model="form.description" type="text" class="input-field" placeholder="e.g. Main line">
-        </div>
-
-        <div class="form-group">
-          <label for="num-cid">Caller name prefix</label>
-          <input id="num-cid" v-model="form.callerIdNamePrefix" type="text" class="input-field" placeholder="e.g. Sales - ">
-          <span class="field-help">Added in front of the caller's name, so whoever answers knows which number was called.</span>
-        </div>
-
-        <div class="form-group">
-          <label for="num-tone">Ring tone name</label>
-          <input id="num-tone" v-model="form.alertInfo" type="text" class="input-field" maxlength="40" placeholder="e.g. sales">
-          <span class="field-help">Phones that have a ring set up for this name use it. Others ring as usual. A ring group's own ring tone comes first.</span>
-        </div>
-
-        <div class="form-group checkbox-row">
-          <label class="inline check-item">
-            <input v-model="form.recordEnabled" type="checkbox"> Record calls to this number
-          </label>
-          <label class="inline check-item">
-            <input v-model="form.enabled" type="checkbox"> Enabled
-          </label>
-        </div>
-      </div>
-
-      <div class="form-section">
-        <h3>Caller rules</h3>
+      <FormSection title="Caller rules" columns="1">
         <CallerRules v-model="form.callerRules" />
-      </div>
+      </FormSection>
 
-      <div class="form-section" v-if="faxAvailable && form.destinationType !== 'fax_box'">
-        <h3>Fax detection</h3>
-        <div class="form-group">
-          <label for="num-fax">When a fax calls</label>
+      <FormSection v-if="faxAvailable && form.destinationType !== 'fax_box'" title="Fax detection" columns="1">
+        <FormField label="When a fax calls" for="num-fax"
+          :hint="`The number answers every call and listens for fax tones for ${detectSeconds} seconds. Faxes go to the fax box; everyone else is then put through as usual, after a short silence.`">
           <select id="num-fax" v-model="form.faxDetectBoxId" class="input-field">
             <option :value="null">Don't listen for faxes</option>
             <option v-for="b in faxBoxes" :key="b.id" :value="b.id">Send it to {{ b.name }}</option>
           </select>
-          <span class="field-help">
-            The number answers every call and listens for fax tones for {{ detectSeconds }} seconds.
-            Faxes go to the fax box; everyone else is then put through as usual, after a short silence.
-          </span>
-        </div>
-      </div>
-
-      <div class="form-actions">
-        <button class="btn-primary" :disabled="saving" @click="saveChanges">
-          {{ saving ? 'Saving…' : 'Save changes' }}
-        </button>
-      </div>
+        </FormField>
+      </FormSection>
     </template>
-  </div>
+  </FormPage>
 </template>
 
 <script setup>
@@ -95,6 +56,9 @@ import { ref, onMounted, inject } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { can } from '../../services/access'
 import { numbersAPI, faxAPI } from '../../services/api.js'
+import FormPage from '../../components/forms/FormPage.vue'
+import FormSection from '../../components/forms/FormSection.vue'
+import FormField from '../../components/forms/FormField.vue'
 import DestinationPicker from '../../components/common/DestinationPicker.vue'
 import CallerRules from '../../components/routing/CallerRules.vue'
 import { rulesFromServer, rulesToServer, rulesError } from '../../services/callerRules'
@@ -216,25 +180,5 @@ onMounted(load)
 </script>
 
 <style scoped>
-.header-left { display: flex; flex-direction: column; gap: 8px; margin-bottom: var(--spacing-xl); }
-.view-header { display: flex; justify-content: space-between; }
-.back-link { background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 0; font-size: var(--text-xs); text-align: left; }
-.header-actions { display: flex; align-items: flex-start; gap: 16px; }
-.flow-link { font-size: var(--text-sm); color: var(--primary-color); padding: 8px 0; }
-.back-link:hover { text-decoration: underline; color: var(--primary-color); }
-.form-container { max-width: 600px; display: flex; flex-direction: column; gap: var(--spacing-xl); }
-.form-section h3 { font-size: var(--text-md); color: var(--text-primary); font-weight: 600; margin-bottom: var(--spacing-md); border-bottom: 1px solid var(--border-color); padding-bottom: 8px; }
-.form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: var(--spacing-md); }
-label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
-.field-help { font-size: 12px; color: var(--text-muted); line-height: 1.45; max-width: 65ch; }
-.input-field { padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: var(--text-sm); color: var(--text-primary); outline: none; background: white; transition: border-color var(--transition-fast); }
-.input-field:focus { border-color: var(--primary-color); }
-.btn-primary { background-color: var(--primary-color); color: white; border: none; padding: 12px 24px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; width: 100%; }
-.btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
-.btn-danger { background: white; color: var(--status-bad); border: 1px solid var(--border-color); padding: 8px 16px; border-radius: var(--radius-sm); font-size: var(--text-sm); cursor: pointer; }
-.checkbox-row { flex-direction: row; gap: 24px; margin-top: 8px; }
-.check-item { display: flex; align-items: center; gap: 8px; }
-label.inline { text-transform: none; font-size: var(--text-sm); font-weight: 500; cursor: pointer; color: var(--text-primary); }
-.loading-state, .error-state { padding: var(--spacing-lg); text-align: center; color: var(--text-muted); }
-.error-state { color: var(--status-bad); }
+.check { display: flex; align-items: center; gap: 8px; color: var(--text-primary); font-size: var(--text-sm); cursor: pointer; }
 </style>

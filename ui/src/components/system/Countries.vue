@@ -46,8 +46,8 @@ const loading = ref(true)
 const error = ref('')
 const columns = [
   { key: 'name', label: 'Country' },
-  { key: 'dialling', label: 'A number dialled there' },
-  { key: 'emergency', label: 'Emergency numbers' },
+  { key: 'dialling', label: 'Number dialled' },
+  { key: 'emergency', label: 'Emergency' },
   { key: 'tenants', label: 'Tenants' },
 ]
 
@@ -80,8 +80,4 @@ async function remove(c) {
 .stack { display: flex; flex-direction: column; gap: 2px; }
 .warn { color: #92400e; }
 .failed { margin: 0; font-size: 13px; }
-.btn-link { background: none; border: none; padding: 4px 0; color: var(--primary-color); font-size: 13px; font-weight: 500; cursor: pointer; }
-.btn-link:hover { text-decoration: underline; }
-.btn-link.text-bad { color: #b91c1c; }
-@media (max-width: 768px) { .stack { align-items: flex-end; text-align: right; } }
 </style>

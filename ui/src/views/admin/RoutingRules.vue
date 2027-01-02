@@ -15,7 +15,7 @@
 
       <p v-if="!rules.length" class="note plain">No rules yet. All outside calls use your provider's routes.</p>
       <div v-else class="table-wrap">
-        <table class="rules">
+        <table v-stack class="rules">
           <thead><tr><th>Order</th><th>Rule</th><th>When</th><th>Then</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
           <tbody>
             <tr v-for="(r, i) in rules" :key="r.id" :class="{ off: !r.enabled }">
@@ -215,24 +215,13 @@ const stepText = (s) => (s === 'match' ? 'matches' : s === 'no match' ? "doesn't
 </script>
 
 <style scoped>
-.view-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: var(--spacing-lg); }
 .intro { max-width: 72ch; }
-.btn-primary, .btn-secondary { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
-.btn-primary { background: var(--primary-color); color: #fff; border: none; }
-.btn-secondary { background: #fff; color: var(--text-main); border: 1px solid var(--border-color); }
-.btn-primary:disabled, .btn-secondary:disabled { opacity: .5; cursor: not-allowed; }
-.btn-icon { width: 14px; height: 14px; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; font-weight: 500; cursor: pointer; }
-.btn-link.danger { color: #dc2626; }
 .actions .btn-link { padding: 4px 0; }
 .actions .btn-link + .btn-link { margin-left: 12px; }
 .note { padding: 12px 14px; border-radius: 8px; font-size: 13px; background: #fffbeb; color: #92400e; margin: 0 0 12px; }
 .note.plain { background: #f8fafc; color: var(--text-muted); }
-.table-wrap { overflow-x: auto; border: 1px solid var(--border-color); border-radius: 8px; background: #fff; }
 .rules { width: 100%; border-collapse: collapse; }
-.rules th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); padding: 8px 12px; border-bottom: 1px solid var(--border-color); }
-.rules td { padding: 10px 12px; border-bottom: 1px solid var(--border-color); vertical-align: top; font-size: 13px; }
-.rules tr:last-child td { border-bottom: none; }
+.rules td { vertical-align: top; }
 .rules tr.off td:not(.actions) { color: var(--text-muted); }
 .order { white-space: nowrap; }
 .order span { display: inline-block; min-width: 18px; }
@@ -258,9 +247,7 @@ code { overflow-wrap: anywhere; }
 .steps { margin: 10px 0 0; padding-left: 20px; color: var(--text-muted); }
 .steps .hit { color: var(--text-main); font-weight: 600; }
 .who { font-size: 11px; font-weight: 500; color: var(--text-muted); }
-.input-field { width: 100%; box-sizing: border-box; padding: 9px 11px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 14px; background: #fff; }
-.input-field.code { font-family: ui-monospace, monospace; }
-.input-field:focus { outline: none; border-color: var(--primary-color); box-shadow: 0 0 0 3px rgba(79, 70, 229, .12); }
+.input-field { width: 100%; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-@media (max-width: 640px) { .try-form { grid-template-columns: 1fr; } .view-header { flex-direction: column; } }
+@media (max-width: 640px) { .try-form { grid-template-columns: 1fr; } }
 </style>

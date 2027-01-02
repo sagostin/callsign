@@ -8,7 +8,7 @@
     <button class="btn-primary" @click="$router.push('/system/numbers/new')">Add number</button>
   </div>
 
-  <div class="panel">
+  <div class="listing">
     <div class="filter-bar">
       <input v-model="search" type="search" class="input-field search" placeholder="Search numbers…" aria-label="Search numbers">
       <select v-model="who" class="input-field" aria-label="Show">
@@ -141,17 +141,12 @@ const remove = async (n) => {
 </script>
 
 <style scoped>
-.view-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: var(--spacing-lg); }
-.header-content p { max-width: 80ch; }
 .panel { background: white; border: 1px solid var(--border-color); padding: 20px; border-radius: var(--radius-md); }
-.filter-bar { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
-.input-field { padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: var(--text-sm); background: white; max-width: 100%; }
+.input-field { max-width: 100%; }
 .search { flex: 1 1 200px; max-width: 320px; }
 .stack { display: flex; flex-direction: column; }
 .number { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .warn { color: #b45309; }
 .load-error { color: var(--status-bad); font-size: var(--text-sm); }
-.btn-primary { background-color: var(--primary-color); color: white; border: none; padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 500; font-size: var(--text-sm); cursor: pointer; white-space: nowrap; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: var(--text-xs); margin-left: 8px; cursor: pointer; font-weight: 500; white-space: nowrap; }
-.btn-link.text-bad { color: var(--status-bad); }
+.btn-link { margin-left: 8px; }
 </style>

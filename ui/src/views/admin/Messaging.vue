@@ -16,7 +16,7 @@
 
       <div class="side-filters">
         <label class="search-box">
-          <Search class="icon-xs muted" aria-hidden="true" />
+          <Search class="search-icon" aria-hidden="true" />
           <input v-model="searchQuery" type="search" class="search-input" placeholder="Search" aria-label="Search conversations" />
         </label>
         <select v-if="numbers.length > 1" v-model="numberFilter" class="input-field side-number" aria-label="Number" @change="fetchConversations">
@@ -494,19 +494,18 @@ onBeforeUnmount(() => {
 .side-tab:hover { color: var(--text-primary); }
 .side-tab.active { color: var(--text-primary); font-weight: 600; border-bottom-color: var(--primary-color); }
 .side-filters { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; }
-.search-box { background: var(--bg-app); padding: 7px 10px; border-radius: var(--radius-sm); display: flex; align-items: center; gap: 8px; }
-.search-input { border: none; background: transparent; width: 100%; font-size: var(--text-sm); outline: none; color: var(--text-primary); }
+.side-filters .search-box { flex: none; max-width: none; }
 .side-number { font-size: 13px; }
 .side-empty { padding: 24px 16px; text-align: center; color: var(--text-muted); font-size: 13px; margin: 0; }
 
 .conv-list { flex: 1; overflow-y: auto; }
 .conv-item {
   display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left;
-  padding: 11px 16px; border: 0; border-bottom: 1px solid var(--border-color); border-left: 3px solid transparent;
+  padding: 11px 16px; border: 0; border-bottom: 1px solid var(--border-color); 
   background: none; cursor: pointer; font: inherit; color: inherit; transition: background var(--transition-fast);
 }
 .conv-item:hover { background: var(--bg-app); }
-.conv-item.active { background: var(--bg-app); border-left-color: var(--primary-color); }
+.conv-item.active { background: var(--primary-subtle); }
 .conv-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .conv-name { font-size: var(--text-sm); color: var(--text-primary); }
 .conv-item.unread .conv-name, .conv-item.unread .conv-preview { font-weight: 600; color: var(--text-primary); }

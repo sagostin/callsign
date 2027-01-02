@@ -2,7 +2,7 @@
   <div class="au">
     <div class="au-bar">
       <label for="au-month">Month</label>
-      <select id="au-month" v-model="month" class="au-select">
+      <select id="au-month" v-model="month" class="input-field au-select">
         <option v-for="m in months" :key="m" :value="m">{{ monthName(m) }}</option>
       </select>
     </div>
@@ -88,12 +88,10 @@ const ownUse = (r) => [
 .au { display: flex; flex-direction: column; gap: var(--spacing-4); padding: var(--spacing-4); border: 1px solid var(--border-color); border-radius: var(--radius-md); background: white; }
 .au h3 { margin: var(--spacing-2) 0 0; font-size: 15px; }
 .au-bar { display: flex; align-items: center; gap: 10px; font-size: var(--text-sm); }
-.au-select { padding: 7px 10px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: white; font: inherit; }
 .au-scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-th, td { padding: 9px 12px; text-align: right; border-bottom: 1px solid var(--border-color); font-variant-numeric: tabular-nums; }
+th, td { text-align: right; font-variant-numeric: tabular-nums; }
 th:first-child { padding-left: 0; text-align: left; }
-th { font-weight: 500; }
 thead th { color: var(--text-muted); }
 tfoot th, tfoot td { border-bottom: none; font-weight: 600; }
 .au-note { margin: 0; max-width: 80ch; font-size: var(--text-sm); color: var(--text-muted); }

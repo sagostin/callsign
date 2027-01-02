@@ -2,7 +2,7 @@
   <div class="notification-center">
     <button class="notification-btn" type="button" @click="toggle" :class="{ 'has-unread': unread > 0 }" :aria-label="unread > 0 ? `Alerts, ${unread} new` : 'Alerts'" :aria-expanded="isOpen" title="Alerts">
       <BellIcon class="bell-icon" />
-      <span v-if="unread > 0" class="badge" aria-hidden="true">{{ unread }}</span>
+      <span v-if="unread > 0" class="count" aria-hidden="true">{{ unread }}</span>
     </button>
 
     <Transition name="panel">
@@ -126,6 +126,20 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.count {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--status-bad);
+  color: white;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+}
 .notification-center {
   position: relative;
 }
@@ -138,7 +152,7 @@ onUnmounted(() => {
   padding: 8px;
   border-radius: 8px;
   color: var(--text-muted);
-  transition: all 0.2s;
+  transition: opacity 150ms, transform 150ms;
 }
 
 .notification-btn:hover {
@@ -153,23 +167,6 @@ onUnmounted(() => {
 .bell-icon {
   width: 20px;
   height: 20px;
-}
-
-.badge {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  font-size: 10px;
-  font-weight: 700;
-  color: white;
-  background: #ef4444;
-  border-radius: 9px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 .overlay {
@@ -208,15 +205,6 @@ onUnmounted(() => {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
-}
-
-.close-btn {
-  background: none;
-  border: none;
-  cursor: pointer;
-  color: var(--text-muted);
-  padding: 4px;
-  display: flex;
 }
 
 .notification-list {
@@ -318,7 +306,7 @@ onUnmounted(() => {
 /* Transitions */
 .panel-enter-active,
 .panel-leave-active {
-  transition: all 0.2s ease;
+  transition: opacity 150ms, transform 150ms;
 }
 
 .panel-enter-from,

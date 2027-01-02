@@ -430,7 +430,7 @@ defineExpose({
   cursor: pointer;
   border-radius: 50%;
   opacity: 0;
-  transition: all 0.2s;
+  transition: var(--transition-colors);
 }
 
 .input-port.show-always {
@@ -449,7 +449,7 @@ defineExpose({
   border: 2px solid white;
   border-radius: 50%;
   box-shadow: 0 1px 3px rgba(0,0,0,0.2);
-  transition: all 0.2s;
+  transition: var(--transition-colors);
 }
 
 .input-port:hover .port-dot,

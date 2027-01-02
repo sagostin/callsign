@@ -675,7 +675,7 @@ const redeliverAll = async () => {
 .ig-test-err { color: var(--text-muted); }
 .ig-details { flex-basis: 100%; font-size: 12px; }
 .ig-details summary { cursor: pointer; color: var(--primary-color); }
-.ig-details-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); margin: 8px 0 4px; }
+.ig-details-label { font-size: 12px; font-weight: 500; color: var(--text-muted); margin: 8px 0 4px; }
 .ig pre { margin: 6px 0 0; padding: 8px 10px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .ig-filters { display: flex; gap: 8px; align-items: center; }

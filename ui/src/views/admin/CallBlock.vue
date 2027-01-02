@@ -15,11 +15,11 @@
     <div class="stats-row">
       <div class="stat-card">
         <div class="stat-value">{{ activeCount }}</div>
-        <div class="stat-label">Active Rules</div>
+        <div class="stat-label">Active rules</div>
       </div>
       <div class="stat-card">
         <div class="stat-value">{{ totalHits }}</div>
-        <div class="stat-label">Calls Stopped</div>
+        <div class="stat-label">Calls stopped</div>
       </div>
     </div>
 
@@ -321,30 +321,11 @@ const runImport = async () => {
 </script>
 
 <style scoped>
-.view-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
-.header-content h2 { margin: 0 0 4px; }
+.form-group { margin-bottom: 16px; }
 .intro { max-width: 76ch; margin: 0; }
-.header-actions { display: flex; gap: 8px; }
-.btn-primary, .btn-secondary { display: flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; border: none; }
-.btn-primary { background: var(--primary-color); color: white; }
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); }
-.btn-icon { width: 14px; height: 14px; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; font-weight: 500; cursor: pointer; }
-.btn-link.danger { color: #dc2626; }
-
-.stats-row { display: flex; gap: 16px; margin-bottom: 20px; }
-.stat-card { flex: 1; background: white; border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; text-align: center; }
-.stat-value { font-size: 28px; font-weight: 700; color: var(--text-primary); }
-.stat-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; margin-top: 4px; }
 
 .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-.tabs { display: flex; gap: 4px; }
-.tab { padding: 8px 14px; background: transparent; border: 1px solid transparent; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--text-muted); cursor: pointer; }
-.tab.active { background: white; border-color: var(--border-color); color: var(--primary-color); }
 .search { max-width: 260px; }
-
-.table-container { background: white; border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; }
 .number-value { font-weight: 600; }
 .match-badge { margin-left: 8px; font-size: 11px; background: #dbeafe; color: #1d4ed8; padding: 2px 6px; border-radius: 4px; }
 .notes { display: block; font-size: 12px; color: var(--text-muted); }
@@ -354,20 +335,9 @@ const runImport = async () => {
 
 .load-error, .form-error { color: #b91c1c; font-size: 13px; }
 .form-error ul { margin: 6px 0 0; padding-left: 18px; max-height: 140px; overflow-y: auto; }
-
-.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 100; display: flex; align-items: center; justify-content: center; }
-.modal-card { background: white; border-radius: 12px; width: 90%; max-width: 480px; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { margin: 0; font-size: 16px; }
-.close-btn { width: 28px; height: 28px; border: none; background: #f1f5f9; border-radius: 6px; font-size: 18px; cursor: pointer; }
-.modal-body { padding: 20px; max-height: 65vh; overflow-y: auto; }
-.modal-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
-.form-group { margin-bottom: 16px; }
-.form-group label { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--text-muted); margin-bottom: 6px; }
+.modal-card { width: 90%; max-width: 480px; }
 .form-row { display: flex; gap: 12px; }
 .form-row .form-group { flex: 1; min-width: 0; }
-.input-field { width: 100%; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 13px; box-sizing: border-box; }
-.input-field:focus { border-color: var(--primary-color); outline: none; }
-.help-text { font-size: 12px; color: var(--text-muted); margin: 4px 0 0; display: block; }
+.input-field { width: 100%; }
 p.help-text { margin-bottom: 16px; }
 </style>

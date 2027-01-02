@@ -4,7 +4,7 @@
     <template v-if="b">
       <div class="view-header">
         <div>
-          <router-link class="back" to="/admin/call-broadcast">← Call Broadcast</router-link>
+          <router-link class="form-page-back" to="/admin/call-broadcast"><ChevronLeft aria-hidden="true" />Call Broadcast</router-link>
           <h2>{{ b.name }} <StatusBadge :status="b.status" /></h2>
         </div>
         <div class="header-actions">
@@ -69,6 +69,7 @@
 import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ChevronLeft } from 'lucide-vue-next'
 import DataTable from '../../components/common/DataTable.vue'
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import { broadcastAPI } from '../../services/api'
@@ -171,29 +172,19 @@ const stop = () => act(() => broadcastAPI.stop(id), 'Broadcast paused', "The bro
 </script>
 
 <style scoped>
-.view-header { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
-.view-header h2 { margin: 4px 0 0; display: flex; align-items: center; gap: 10px; }
-.back { font-size: 12px; color: var(--text-muted); }
-.header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.btn-primary, .btn-secondary { padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; border: none; }
-.btn-primary { background: var(--primary-color); color: white; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); }
-.btn-primary:disabled, .btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; cursor: pointer; }
 .notice { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 6px; padding: 10px 14px; font-size: 13px; margin: 0 0 16px; }
 .card { background: white; border: 1px solid var(--border-color); border-radius: 8px; padding: 14px 16px; margin: 0 0 16px; }
 .schedule { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
-.facts dt { font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--text-muted); margin-bottom: 4px; }
+.facts dt { font-size: 12px; font-weight: 500; color: var(--text-muted); margin-bottom: 4px; }
 .facts dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
 .progress { height: 8px; background: #e2e8f0; border-radius: 4px; overflow: hidden; margin-bottom: 12px; }
 .bar { height: 100%; background: var(--primary-color); transition: width 0.3s; }
 .filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .filter { background: white; border: 1px solid var(--border-color); border-radius: 16px; padding: 5px 12px; font-size: 12px; cursor: pointer; }
 .filter.active { border-color: var(--primary-color); color: var(--primary-color); }
-.sub, .help-text { font-size: 12px; color: var(--text-muted); }
+.sub { font-size: 12px; color: var(--text-muted); }
 .sub { display: block; }
-.input-field { padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 13px; }
 .pager { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 12px; font-size: 13px; }
 .form-error { color: #b91c1c; font-size: 13px; }
 </style>

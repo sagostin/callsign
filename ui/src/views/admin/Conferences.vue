@@ -24,7 +24,7 @@
         <router-link to="/admin/conferences/new" class="btn btn-primary">Add a room</router-link>
       </div>
       <div v-else class="table-wrap">
-        <table>
+        <table v-stack>
           <thead><tr><th>Room</th><th>Extension</th><th>Now</th><th><span class="sr-only">Actions</span></th></tr></thead>
           <tbody>
             <tr v-for="r in rooms" :key="r.id">
@@ -39,9 +39,9 @@
                 <span v-if="now(r).detail" class="sub">{{ now(r).detail }}</span>
               </td>
               <td class="right">
-                <router-link v-if="live[r.id]" :to="`/admin/conferences/${r.id}/live`" class="btn btn-primary btn-small for-viewers">Manage live</router-link>
-                <router-link :to="`/admin/conferences/${r.id}`" class="btn btn-secondary btn-small" :aria-label="`Edit ${r.name}`">Edit</router-link>
-                <button class="btn btn-secondary btn-small" :aria-label="`Delete ${r.name}`" @click="remove(r)">Delete</button>
+                <router-link v-if="live[r.id]" :to="`/admin/conferences/${r.id}/live`" class="btn-link for-viewers">Manage live</router-link>
+                <router-link :to="`/admin/conferences/${r.id}`" class="btn-link" :aria-label="`Edit ${r.name}`">Edit</router-link>
+                <button class="btn-link text-bad" :aria-label="`Delete ${r.name}`" @click="remove(r)">Delete</button>
               </td>
             </tr>
           </tbody>
@@ -52,7 +52,7 @@
     <section v-else class="card" aria-label="History">
       <p v-if="historyState" class="empty text-muted">{{ historyState }}</p>
       <div v-else class="table-wrap">
-        <table>
+        <table v-stack>
           <thead><tr><th>Started</th><th>Room</th><th>Length</th><th>Most at once</th><th>Recorded</th><th><span class="sr-only">Actions</span></th></tr></thead>
           <tbody>
             <template v-for="s in history" :key="s.id">
@@ -63,7 +63,7 @@
                 <td class="num">{{ s.max_members }}</td>
                 <td>{{ s.recording ? 'Yes' : 'No' }}</td>
                 <td class="right">
-                  <button class="btn btn-secondary btn-small" :aria-expanded="opened === s.id" @click="openSession(s)">
+                  <button class="btn-link" :aria-expanded="opened === s.id" @click="openSession(s)">
                     {{ opened === s.id ? 'Hide people' : 'People' }}
                   </button>
                 </td>
@@ -192,23 +192,17 @@ const when = (at) => `${new Date(at).toLocaleDateString([], { month: 'short', da
 </script>
 
 <style scoped>
-.view-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--spacing-md); margin-bottom: var(--spacing-lg); }
-.view-header h2 { margin: 0 0 4px; }
-.header-actions { display: flex; flex-wrap: wrap; gap: var(--spacing-sm); }
 .icon { width: 16px; height: 16px; flex-shrink: 0; }
 .notice { display: flex; align-items: center; gap: var(--spacing-sm); padding: var(--spacing-3) var(--spacing-md); margin-bottom: var(--spacing-lg); background: var(--status-warn-bg); color: var(--status-warn); border-radius: var(--radius-md); font-size: var(--text-sm); }
 .card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); overflow: hidden; }
 .empty { padding: var(--spacing-xl); text-align: center; }
-.table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-th { text-align: left; padding: var(--spacing-sm) var(--spacing-md); font-size: var(--text-xs); font-weight: var(--font-semibold); color: var(--text-muted); border-bottom: 1px solid var(--border-color); background: var(--bg-hover); }
-td { padding: var(--spacing-3) var(--spacing-md); border-top: 1px solid var(--border-light); vertical-align: middle; }
+td { vertical-align: middle; }
 td strong { color: var(--text-primary); font-weight: var(--font-semibold); }
 .sub { display: block; font-size: var(--text-xs); color: var(--text-muted); }
 .mono { font-family: var(--font-mono); }
 .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .right { text-align: right; white-space: nowrap; }
-.btn-small { padding: 4px 10px; font-size: var(--text-xs); }
 .btn + .btn { margin-left: 6px; }
 .header-actions .btn + .btn { margin-left: 0; }
 .state { display: inline-flex; align-items: center; gap: 6px; font-weight: var(--font-medium); white-space: nowrap; }
@@ -220,10 +214,6 @@ td strong { color: var(--text-primary); font-weight: var(--font-semibold); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .state { white-space: normal; }
 .dot { flex-shrink: 0; }
-.tabs { display: flex; gap: 2px; margin-bottom: var(--spacing-md); border-bottom: 1px solid var(--border-color); }
-.tab { padding: 10px 16px; background: none; border: none; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; font: inherit; font-size: var(--text-sm); font-weight: var(--font-medium); color: var(--text-muted); }
-.tab.active { color: var(--primary-color); border-bottom-color: var(--primary-color); }
-.people td { background: var(--bg-hover); border-top: none; }
 .people ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .people li { display: flex; flex-wrap: wrap; gap: var(--spacing-3); }
 </style>

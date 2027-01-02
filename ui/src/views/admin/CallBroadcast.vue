@@ -154,21 +154,12 @@ const removeOptOut = async (row) => {
 </script>
 
 <style scoped>
-.view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-.btn-primary { display: flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; border: none; background: var(--primary-color); color: white; }
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-icon { width: 14px; height: 14px; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; font-weight: 500; cursor: pointer; }
-.btn-link.danger { color: #dc2626; }
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border-color); margin-bottom: 16px; }
-.tab { background: none; border: none; border-bottom: 2px solid transparent; padding: 8px 12px; font-size: 13px; font-weight: 500; color: var(--text-muted); cursor: pointer; }
-.tab.active { color: var(--primary-color); border-bottom-color: var(--primary-color); }
 .note { font-size: 13px; color: var(--text-muted); margin: 0 0 16px; }
 .name { font-weight: 600; color: inherit; }
 .sub { display: block; font-size: 12px; color: var(--text-muted); }
 .sub.warn { color: #b45309; }
 .add { display: flex; gap: 8px; margin-bottom: 16px; max-width: 360px; }
-.input-field { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 13px; }
+.input-field { flex: 1; min-width: 0; }
 .form-error { color: #b91c1c; font-size: 13px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 </style>

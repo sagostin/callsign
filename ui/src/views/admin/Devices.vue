@@ -2,7 +2,6 @@
   <div class="view-header">
     <div class="header-content">
       <h2>Devices</h2>
-      <p class="text-muted text-sm">Provisioned hard phones and softphone clients.</p>
     </div>
     <div class="header-actions">
       <button class="btn-secondary" @click="$router.push('/admin/devices/templates')">
@@ -16,25 +15,16 @@
   <!-- Stats Cards -->
   <div class="stats-row">
     <div class="stat-card">
-      <div class="stat-icon online"><CheckCircleIcon class="icon" /></div>
-      <div class="stat-info">
-        <span class="stat-value">{{ registeredCount }}</span>
-        <span class="stat-label">Registered</span>
-      </div>
+      <span class="stat-value">{{ registeredCount }}</span>
+      <span class="stat-label">Registered</span>
     </div>
     <div class="stat-card">
-      <div class="stat-icon offline"><XCircleIcon class="icon" /></div>
-      <div class="stat-info">
-        <span class="stat-value">{{ offlineCount }}</span>
-        <span class="stat-label">{{ statusLive ? 'Not signed in' : 'Status unknown' }}</span>
-      </div>
+      <span class="stat-value">{{ offlineCount }}</span>
+      <span class="stat-label">{{ statusLive ? 'Not signed in' : 'Status unknown' }}</span>
     </div>
     <div class="stat-card">
-      <div class="stat-icon total"><MonitorIcon class="icon" /></div>
-      <div class="stat-info">
-        <span class="stat-value">{{ devices.length }}</span>
-        <span class="stat-label">Total Devices</span>
-      </div>
+      <span class="stat-value">{{ devices.length }}</span>
+      <span class="stat-label">Total devices</span>
     </div>
   </div>
 
@@ -127,16 +117,7 @@
 <script setup>
 import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
-import { 
-  Search as SearchIcon, 
-  MoreVertical as MoreVerticalIcon, 
-  FileCode as FileCodeIcon,
-  CheckCircle as CheckCircleIcon,
-  XCircle as XCircleIcon,
-  Monitor as MonitorIcon,
-  RefreshCw as RefreshCwIcon,
-  Trash2 as TrashIcon
-} from 'lucide-vue-next'
+import { Search as SearchIcon, MoreVertical as MoreVerticalIcon, FileCode as FileCodeIcon, RefreshCw as RefreshCwIcon, Trash2 as TrashIcon } from 'lucide-vue-next'
 import DataTable from '../../components/common/DataTable.vue'
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import { devicesAPI, deviceProfilesAPI } from '@/services/api'
@@ -346,103 +327,16 @@ const deleteDevice = async (row) => {
 </script>
 
 <style scoped>
-.view-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--spacing-lg);
-}
-
-.header-actions {
-  display: flex;
-  gap: 8px;
-}
-
 /* Stats Row */
-.stats-row {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
-  margin-bottom: var(--spacing-lg);
-}
-
-.stat-card {
-  background: white;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  padding: 16px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.stat-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.stat-icon .icon { width: 20px; height: 20px; }
-.stat-icon.online { background: #dcfce7; color: #16a34a; }
-.stat-icon.offline { background: #fee2e2; color: #dc2626; }
-.stat-icon.ringing { background: #dbeafe; color: #2563eb; }
-.stat-icon.total { background: #f3f4f6; color: #4b5563; }
-
-.stat-info {
-  display: flex;
-  flex-direction: column;
-}
-.stat-value { font-size: 20px; font-weight: 700; color: var(--text-primary); }
-.stat-label { font-size: 12px; color: var(--text-muted); }
 
 /* Filter Bar */
-.filter-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: var(--spacing-md);
-}
-
-.search-box {
-  position: relative;
-  flex: 1;
-  max-width: 300px;
-}
-
-.search-icon {
-  position: absolute;
-  left: 12px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 16px;
-  height: 16px;
-  color: var(--text-muted);
-}
 
 .search-input {
   width: 100%;
-  padding: 8px 12px 8px 36px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-}
-
-.filter-select {
-  padding: 8px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  background: white;
 }
 
 /* Table Container: DataTable draws its own card and scrolls sideways
    inside it, so this wrapper only has to let it shrink. */
-.table-container {
-  min-width: 0;
-  max-width: 100%;
-}
 
 /* Cell Styles */
 .mac-cell {
@@ -503,57 +397,11 @@ const deleteDevice = async (row) => {
 }
 
 /* Buttons */
-.btn-primary {
-  background-color: var(--primary-color);
-  color: white;
-  border: none;
-  padding: 8px 16px;
-  border-radius: var(--radius-sm);
-  font-weight: 500;
-  font-size: var(--text-sm);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-
-.btn-secondary {
-  background: white;
-  border: 1px solid var(--border-color);
-  padding: 8px 16px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--text-main);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.btn-secondary:hover { border-color: var(--primary-color); color: var(--primary-color); }
 .btn-secondary.full-width { width: 100%; justify-content: center; }
 
 .btn-link {
-  background: none;
-  border: none;
-  color: var(--primary-color);
-  font-size: var(--text-xs);
   margin-right: 8px;
-  cursor: pointer;
-  font-weight: 500;
 }
-
-.btn-icon {
-  background: none;
-  border: none;
-  cursor: pointer;
-  color: var(--text-muted);
-  padding: 4px;
-}
-.btn-icon:hover { color: var(--text-primary); }
-
-.btn-icon-left { width: 14px; height: 14px; }
 .icon-sm { width: 16px; height: 16px; }
 
 /* Dropdown */
@@ -595,17 +443,8 @@ const deleteDevice = async (row) => {
 .text-xs { font-size: 11px; }
 
 /* Narrow widths: wrap the header and filters, fold the stat cards */
-@media (max-width: 1024px) {
-  .stats-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 
 @media (max-width: 640px) {
-  .view-header { flex-wrap: wrap; gap: 12px; }
-  .search-box { flex-basis: 100%; max-width: none; }
   .filter-select { flex: 1 1 140px; }
-}
-
-@media (max-width: 420px) {
-  .stats-row { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

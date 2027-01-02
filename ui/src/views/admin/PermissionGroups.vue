@@ -81,6 +81,4 @@ async function remove(g) {
 .name a { font-weight: var(--font-medium); color: var(--text-primary); }
 .name span { font-size: var(--text-xs); color: var(--text-muted); }
 .summary { font-size: var(--text-sm); color: var(--text-secondary); white-space: normal; }
-.btn-link { background: none; border: none; padding: 4px 6px; color: var(--primary-color); font-size: var(--text-sm); cursor: pointer; }
-.btn-link.danger { color: var(--status-bad); }
 </style>

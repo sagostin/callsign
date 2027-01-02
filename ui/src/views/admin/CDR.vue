@@ -2,7 +2,6 @@
   <div class="view-header">
     <div class="header-content">
       <h2>Call History</h2>
-      <p class="text-muted text-sm">Search and analyze call history with detailed records.</p>
     </div>
     <div class="header-actions">
       <button class="btn-secondary" @click="exportCSV">
@@ -15,32 +14,20 @@
   <!-- Stats Row -->
   <div class="stats-row">
     <div class="stat-card">
-      <div class="stat-icon total"><PhoneIcon class="icon" /></div>
-      <div class="stat-info">
-        <span class="stat-value">{{ total }}</span>
-        <span class="stat-label">Total Calls</span>
-      </div>
+      <span class="stat-value">{{ total }}</span>
+      <span class="stat-label">Total calls</span>
     </div>
     <div class="stat-card">
-      <div class="stat-icon answered"><PhoneCallIcon class="icon" /></div>
-      <div class="stat-info">
-        <span class="stat-value">{{ statuses.Answered || 0 }}</span>
-        <span class="stat-label">Answered</span>
-      </div>
+      <span class="stat-value">{{ statuses.Answered || 0 }}</span>
+      <span class="stat-label">Answered</span>
     </div>
     <div class="stat-card">
-      <div class="stat-icon missed"><PhoneMissedIcon class="icon" /></div>
-      <div class="stat-info">
-        <span class="stat-value">{{ (statuses.Missed || 0) + (statuses['No Answer'] || 0) }}</span>
-        <span class="stat-label">Missed</span>
-      </div>
+      <span class="stat-value">{{ (statuses.Missed || 0) + (statuses['No Answer'] || 0) }}</span>
+      <span class="stat-label">Missed</span>
     </div>
     <div class="stat-card">
-      <div class="stat-icon voicemail"><VoicemailIcon class="icon" /></div>
-      <div class="stat-info">
-        <span class="stat-value">{{ statuses.Voicemail || 0 }}</span>
-        <span class="stat-label">Voicemail</span>
-      </div>
+      <span class="stat-value">{{ statuses.Voicemail || 0 }}</span>
+      <span class="stat-label">Voicemail</span>
     </div>
   </div>
 
@@ -90,7 +77,7 @@
 
   <!-- Records Table -->
   <div class="table-container">
-    <table class="data-table">
+    <table v-stack class="data-table">
       <thead>
         <tr>
           <th class="sortable" :aria-sort="ariaSort('direction')"><button class="sort-btn" @click="sortBy('direction')">Direction {{ sortMark('direction') }}</button></th>
@@ -197,12 +184,7 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, inject, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { 
-  Phone as PhoneIcon, PhoneCall as PhoneCallIcon, PhoneMissed as PhoneMissedIcon,
-  PhoneIncoming as PhoneIncomingIcon, PhoneOutgoing as PhoneOutgoingIcon,
-  Voicemail as VoicemailIcon, Search as SearchIcon, Download as DownloadIcon,
-  Play as PlayIcon, ChevronRight as ChevronRightIcon, ChevronDown as ChevronDownIcon
-} from 'lucide-vue-next'
+import { Phone as PhoneIcon, PhoneIncoming as PhoneIncomingIcon, PhoneOutgoing as PhoneOutgoingIcon, Search as SearchIcon, Download as DownloadIcon, Play as PlayIcon, ChevronRight as ChevronRightIcon, ChevronDown as ChevronDownIcon } from 'lucide-vue-next'
 import { cdrAPI, extensionsAPI } from '@/services/api'
 import CallJourney from '@/components/common/CallJourney.vue'
 import { mediaObjectUrl, revokeMediaUrl } from '@/services/media'
@@ -426,39 +408,14 @@ const ariaSort = (by) => (sort.value.by === by ? (sort.value.order === 'asc' ? '
 </script>
 
 <style scoped>
-.view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--spacing-lg); }
-.header-actions { display: flex; gap: 8px; }
-
-.stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: var(--spacing-lg); }
-.stat-card { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px; display: flex; align-items: center; gap: 12px; }
-.stat-icon { width: 40px; height: 40px; border-radius: 8px; display: flex; align-items: center; justify-content: center; }
-.stat-icon .icon { width: 20px; height: 20px; }
-.stat-icon.total { background: #dbeafe; color: #2563eb; }
-.stat-icon.answered { background: #dcfce7; color: #16a34a; }
-.stat-icon.missed { background: #fee2e2; color: #dc2626; }
-.stat-icon.voicemail { background: #fef3c7; color: #b45309; }
-.stat-info { display: flex; flex-direction: column; }
-.stat-value { font-size: 20px; font-weight: 700; color: var(--text-primary); }
-.stat-label { font-size: 12px; color: var(--text-muted); }
-
-.filter-bar { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin-bottom: var(--spacing-md); padding: 16px; background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); }
-.search-box { position: relative; flex: 1; min-width: 200px; }
-.search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--text-muted); }
-.search-input { width: 100%; padding: 8px 12px 8px 36px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: var(--text-sm); }
+.search-input { width: 100%; }
 .filter-group { display: flex; align-items: center; gap: 8px; }
 .filter-group label { font-size: 11px; font-weight: 600; color: var(--text-muted); }
-.filter-input { padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: var(--text-sm); }
 .filter-sep { font-size: 12px; color: var(--text-muted); }
-.filter-select { padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: var(--text-sm); background: white; }
-
-.table-container { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); overflow-x: auto; container-type: inline-size; }
 .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.data-table th { background: var(--bg-app); padding: 10px 12px; text-align: left; font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); border-bottom: 1px solid var(--border-color); }
 .data-table th.sortable { cursor: pointer; }
 .data-table th.sortable:hover { color: var(--primary-color); }
-.data-table td { padding: 10px 12px; border-bottom: 1px solid var(--border-color); }
 .data-table tr:hover { background: #f8fafc; cursor: pointer; }
-.data-table tr:last-child td { border-bottom: none; }
 .mono { font-family: monospace; font-size: 12px; }
 .meta { font-size: 11px; color: var(--text-muted); }
 
@@ -483,7 +440,6 @@ const ariaSort = (by) => (sort.value.by === by ? (sort.value.order === 'asc' ? '
 
 .sort-btn { background: none; border: none; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; white-space: nowrap; }
 .number-filter { margin: 0 0 12px; font-size: 13px; }
-.link-btn { background: none; border: none; padding: 0 0 0 8px; color: var(--primary-color); cursor: pointer; font-size: 13px; }
 .empty { text-align: center; color: var(--text-muted); padding: 24px; }
 .cdr-player { margin: 8px 0 12px; font-size: 13px; }
 .cdr-player audio { width: 100%; max-width: 420px; }
@@ -505,7 +461,7 @@ const ariaSort = (by) => (sort.value.by === by ? (sort.value.order === 'asc' ? '
 .journey-row > td { background: #f8fafc; padding: 4px 16px 16px 40px; }
 /* As wide as the visible table, and kept in view when the table scrolls sideways. */
 .journey-panel { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 24px; position: sticky; left: 40px; width: calc(100cqw - 56px); }
-.journey-panel h4 { margin: 0 0 10px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
+.journey-panel h4 { margin: 0 0 10px; font-size: 12px; font-weight: 500; color: var(--text-muted); }
 .journey-main { min-width: 0; }
 .journey-facts { border-left: 1px solid var(--border-color); padding-left: 20px; }
 .journey-facts dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; font-size: 12px; }
@@ -516,18 +472,9 @@ const ariaSort = (by) => (sort.value.by === by ? (sort.value.order === 'asc' ? '
   .journey-panel { grid-template-columns: 1fr; }
   .journey-facts { border-left: none; padding-left: 0; border-top: 1px solid var(--border-color); padding-top: 12px; }
 }
-
-.btn-primary { background-color: var(--primary-color); color: white; border: none; padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 500; font-size: var(--text-sm); cursor: pointer; display: flex; align-items: center; gap: 6px; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); padding: 8px 16px; border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 6px; }
-.btn-secondary.small { padding: 6px 12px; font-size: 12px; }
-.btn-icon { background: none; border: none; cursor: pointer; color: var(--text-muted); padding: 4px; display: flex; }
-.btn-icon.small { padding: 4px; }
-.btn-icon-left { width: 14px; height: 14px; }
 .icon-sm { width: 16px; height: 16px; }
 
 @media (max-width: 768px) {
-  .view-header { align-items: flex-start; }
-  .stats-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .filter-group { flex-wrap: wrap; }
   .filter-group label { flex-basis: 100%; }
   .filter-input { flex: 1 1 110px; min-width: 0; }

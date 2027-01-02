@@ -11,7 +11,7 @@
     <p v-if="loadError" class="er-error" role="alert">{{ loadError }} <button class="btn-link" @click="load">Try again</button></p>
     <template v-else-if="loaded">
       <p v-if="!routes.length" class="er-empty">None yet, so emergency calls use the carrier routes. Usually only 911 has one.</p>
-      <table v-else class="er-table">
+      <table v-stack v-else class="er-table">
         <thead><tr><th>For</th><th>Trunks, in order</th><th></th></tr></thead>
         <tbody>
           <tr v-for="r in routes" :key="r.id">
@@ -31,7 +31,7 @@
       <p v-if="checkError" class="er-error" role="alert">{{ checkError }}</p>
       <template v-else>
         <p v-if="gapCount" class="er-empty">{{ gapCount === 1 ? '1 tenant has' : `${gapCount} tenants have` }} an emergency number that goes nowhere.</p>
-        <table v-if="tenants.length" class="er-table">
+        <table v-stack v-if="tenants.length" class="er-table">
           <thead><tr><th>Tenant</th><th>From</th><th>Numbers</th></tr></thead>
           <tbody>
             <template v-for="t in tenants" :key="t.id">
@@ -231,14 +231,13 @@ async function remove(r) {
 </script>
 
 <style scoped>
-.er-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 12px; }
+.er-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 12px; }
 .er-head h3 { margin: 0 0 4px; }
+.er-head > div { flex: 1 1 260px; }
 .er-head p { margin: 0; max-width: 70ch; font-size: 13px; line-height: 1.5; color: var(--text-muted); }
 h4 { margin: 24px 0 10px; font-size: 14px; }
 .er-table { width: 100%; border-collapse: collapse; background: var(--bg-card, #fff); border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; }
-.er-table th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); padding: 8px 10px; border-bottom: 1px solid var(--border-color); }
-.er-table td { padding: 10px; border-bottom: 1px solid var(--border-color); vertical-align: top; font-size: 13px; line-height: 1.6; }
-.er-table tr:last-child td { border-bottom: none; }
+.er-table td { vertical-align: top; line-height: 1.6; }
 .er-table .actions { white-space: nowrap; text-align: right; }
 .sub { font-size: 12px; color: var(--text-muted); }
 p.sub { margin: 8px 0 0; }
@@ -248,18 +247,7 @@ p.sub { margin: 8px 0 0; }
 .er-empty, .er-error { margin: 0 0 12px; padding: 12px 14px; border-radius: 8px; font-size: 13px; }
 .er-empty { background: #fffbeb; color: #92400e; }
 .er-error { background: #fef2f2; color: #b91c1c; }
-.input-field { width: 100%; box-sizing: border-box; padding: 9px 11px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 14px; background: #fff; }
-.input-field:focus { outline: none; border-color: var(--primary-color); box-shadow: 0 0 0 3px rgba(79, 70, 229, .12); }
-.btn-primary, .btn-secondary { padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
-.btn-primary { background: var(--primary-color); color: #fff; border: none; }
-.btn-primary:disabled { opacity: .5; cursor: not-allowed; }
-.btn-secondary { background: #fff; color: var(--text-main); border: 1px solid var(--border-color); }
-.btn-link { background: none; border: none; color: var(--primary-color); cursor: pointer; font-size: 13px; padding: 2px 6px; }
-.btn-link.danger { color: #dc2626; }
-.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; z-index: 2000; padding: 16px; }
-.modal-card { background: #fff; border-radius: 8px; width: 520px; max-height: 90vh; overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,.15); }
-.modal-header { padding: 18px 22px 12px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { margin: 0; }
-.modal-body { padding: 16px 22px; display: flex; flex-direction: column; gap: 10px; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--border-color); }
+.input-field { width: 100%; }
+.modal-card { width: 520px; }
+.modal-body { display: flex; flex-direction: column; gap: 10px; }
 </style>

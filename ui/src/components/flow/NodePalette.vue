@@ -104,7 +104,7 @@ const onDragStart = (event, module) => {
 
 .palette-title {
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--text-primary);
   margin: 0;
 }
@@ -122,16 +122,14 @@ const onDragStart = (event, module) => {
 }
 .help-btn:hover { background: var(--primary-color); color: white; border-color: var(--primary-color); }
 
-.palette-hint { font-size: 10px; color: var(--text-muted); margin: 0 0 4px; line-height: 1.4; }
+.palette-hint { font-size: 12px; color: var(--text-muted); margin: 0 0 4px; line-height: 1.4; }
 
 .section-label {
-  font-size: 9px;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
   margin-top: 10px;
   margin-bottom: 4px;
-  letter-spacing: 0.05em;
 }
 
 .modules-grid {
@@ -145,15 +143,15 @@ const onDragStart = (event, module) => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: var(--bg-app);
+  background: var(--bg-card);
   border: 1px solid var(--border-color);
   border-radius: 6px;
   padding: 8px 4px;
   cursor: grab;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 500;
   color: var(--text-main);
-  transition: all 0.15s;
+  transition: var(--transition-colors);
   gap: 3px;
 }
 
@@ -165,45 +163,26 @@ const onDragStart = (event, module) => {
 .module-item:hover {
   border-color: var(--primary-color);
   background: white;
-  box-shadow: var(--shadow-sm);
-  transform: translateY(-1px);
 }
 
 .module-item:active { cursor: grabbing; }
 
-/* Node Colors */
-.module-item.amber { border-left: 2px solid #f59e0b; }
-.module-item.amber:hover { background: #fffbeb; color: #b45309; }
+/* The icon carries the step's colour, as on the canvas. */
+.module-item.amber .module-icon { color: #b45309; }
+.module-item.blue .module-icon { color: #1d4ed8; }
+.module-item.purple .module-icon { color: #6d28d9; }
+.module-item.indigo .module-icon { color: #4338ca; }
+.module-item.pink .module-icon { color: #be185d; }
+.module-item.green .module-icon { color: #15803d; }
+.module-item.cyan .module-icon { color: #0e7490; }
+.module-item.teal .module-icon { color: #0f766e; }
+.module-item.orange .module-icon { color: #c2410c; }
+.module-item.slate .module-icon { color: #475569; }
+.module-item.red .module-icon { color: #b91c1c; }
 
-.module-item.blue { border-left: 2px solid #3b82f6; }
-.module-item.blue:hover { background: #eff6ff; color: #1d4ed8; }
-
-.module-item.purple { border-left: 2px solid #8b5cf6; }
-.module-item.purple:hover { background: #f5f3ff; color: #6d28d9; }
-
-.module-item.indigo { border-left: 2px solid #6366f1; }
-.module-item.indigo:hover { background: #eef2ff; color: #4338ca; }
-
-.module-item.pink { border-left: 2px solid #ec4899; }
-.module-item.pink:hover { background: #fdf2f8; color: #be185d; }
-
-.module-item.green { border-left: 2px solid #22c55e; }
-.module-item.green:hover { background: #f0fdf4; color: #16a34a; }
-
-.module-item.cyan { border-left: 2px solid #06b6d4; }
-.module-item.cyan:hover { background: #ecfeff; color: #0891b2; }
-
-.module-item.teal { border-left: 2px solid #14b8a6; }
-.module-item.teal:hover { background: #f0fdfa; color: #0d9488; }
-
-.module-item.orange { border-left: 2px solid #f97316; }
-.module-item.orange:hover { background: #fff7ed; color: #c2410c; }
-
-.module-item.slate { border-left: 2px solid #64748b; }
-.module-item.slate:hover { background: #f8fafc; color: #475569; }
-
-.module-item.red { border-left: 2px solid #ef4444; }
-.module-item.red:hover { background: #fef2f2; color: #dc2626; }
+@media (max-width: 768px) {
+  .palette { display: none; }
+}
 
 /* Help Modal */
 .help-modal-overlay {
@@ -235,15 +214,6 @@ const onDragStart = (event, module) => {
   border-bottom: 1px solid var(--border-color);
 }
 .help-header h3 { margin: 0; font-size: 16px; }
-.close-btn {
-  width: 28px;
-  height: 28px;
-  border: none;
-  background: var(--bg-app);
-  border-radius: 6px;
-  font-size: 18px;
-  cursor: pointer;
-}
 
 .help-content {
   padding: 20px;
@@ -255,10 +225,9 @@ const onDragStart = (event, module) => {
 }
 .help-section h4 {
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 500;
   color: var(--primary-color);
   margin: 0 0 8px;
-  text-transform: uppercase;
 }
 
 .help-section dl {
@@ -271,8 +240,8 @@ const onDragStart = (event, module) => {
 }
 .help-section dd {
   margin: 2px 0 0 0;
-  font-size: 11px;
-  color: var(--text-muted);
+  font-size: 13px;
+  color: var(--text-secondary);
   line-height: 1.4;
 }
 

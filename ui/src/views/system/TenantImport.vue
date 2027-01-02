@@ -2,7 +2,7 @@
   <div class="page-content">
     <div class="view-header">
       <div class="view-header-content">
-        <button class="ti-back" @click="leave">← Back to Tenants</button>
+        <button class="form-page-back" @click="leave"><ChevronLeft aria-hidden="true" />Tenants</button>
         <h1 class="view-header-title">Import a tenant</h1>
         <p class="view-header-subtitle">Create a tenant from an export file made on this or another CallSign server.</p>
       </div>
@@ -97,6 +97,7 @@
 <script setup>
 import { ref, computed, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { ChevronLeft } from 'lucide-vue-next'
 import { systemAPI } from '../../services/api'
 
 const router = useRouter()
@@ -249,8 +250,6 @@ onUnmounted(() => clearTimeout(timer))
 </script>
 
 <style scoped>
-.ti-back { background: none; border: 0; padding: 0; color: var(--text-muted); font-size: 13px; cursor: pointer; margin-bottom: 6px; }
-.ti-back:hover { color: var(--text-primary, inherit); }
 .ti-panel { background: var(--bg-card, white); border: 1px solid var(--border-color); border-radius: var(--radius-md, 8px); padding: 24px; max-width: 760px; }
 .ti-form { display: flex; flex-direction: column; gap: 16px; max-width: 480px; }
 .ti-field { display: flex; flex-direction: column; gap: 6px; }

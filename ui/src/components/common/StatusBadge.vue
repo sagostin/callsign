@@ -1,7 +1,6 @@
 <template>
-  <span class="status-badge" :class="badgeClass">
-    <span v-if="showDot" class="status-dot"></span>
-    <span class="status-text">{{ displayStatus }}</span>
+  <span class="badge" :class="badgeClass">
+    <span v-if="showDot" class="status-dot" aria-hidden="true"></span>{{ current.label }}
   </span>
 </template>
 
@@ -19,7 +18,7 @@ const props = defineProps({
   },
   showDot: {
     type: Boolean,
-    default: true
+    default: false
   }
 })
 
@@ -42,8 +41,8 @@ const statusMap = {
   'warn': { label: 'Warning', type: 'warning' },
   'pending': { label: 'Pending', type: 'warning' },
   'processing': { label: 'Processing', type: 'warning' },
-  'in_progress': { label: 'In Progress', type: 'warning' },
-  'in call': { label: 'In Call', type: 'warning' },
+  'in_progress': { label: 'In progress', type: 'warning' },
+  'in call': { label: 'In call', type: 'warning' },
   'ringing': { label: 'Ringing', type: 'warning' },
   'busy': { label: 'Busy', type: 'warning' },
   'onhold': { label: 'On hold', type: 'warning' },
@@ -57,116 +56,30 @@ const statusMap = {
   // Error/Negative states
   'error': { label: 'Error', type: 'error' },
   'failed': { label: 'Failed', type: 'error' },
-  'inactive': { label: 'Inactive', type: 'error' },
-  'offline': { label: 'Offline', type: 'error' },
-  'disabled': { label: 'Disabled', type: 'error' },
-  'suspended': { label: 'Suspended', type: 'error' },
-  'unregistered': { label: 'Unregistered', type: 'error' },
+    'suspended': { label: 'Suspended', type: 'error' },
   
-  // Neutral states
+  // Neutral states: off is a choice, not a fault
+  'inactive': { label: 'Inactive', type: 'neutral' },
+  'offline': { label: 'Offline', type: 'neutral' },
+  'disabled': { label: 'Disabled', type: 'neutral' },
+  'unregistered': { label: 'Unregistered', type: 'neutral' },
   'unknown': { label: 'Unknown', type: 'neutral' },
   'neutral': { label: 'Neutral', type: 'neutral' },
   'draft': { label: 'Draft', type: 'neutral' }
 }
 
-const normalizedStatus = computed(() => {
-  const normalized = props.status?.toString().toLowerCase().trim()
-  return statusMap[normalized] || { label: props.status || 'Unknown', type: 'neutral' }
+// A status not listed here shows as it is, in sentence case.
+const current = computed(() => {
+  const key = props.status?.toString().toLowerCase().trim()
+  if (statusMap[key]) return statusMap[key]
+  const text = (props.status || 'unknown').toString().replace(/_/g, ' ')
+  return { label: text.charAt(0).toUpperCase() + text.slice(1), type: 'neutral' }
 })
 
-const displayStatus = computed(() => normalizedStatus.value.label)
-
-const badgeClass = computed(() => {
-  const type = props.type || normalizedStatus.value.type
-  return {
-    'status-success': type === 'success',
-    'status-warning': type === 'warning',
-    'status-error': type === 'error',
-    'status-neutral': type === 'neutral'
-  }
-})
+const looks = { success: 'badge-good', warning: 'badge-warn', error: 'badge-bad', neutral: 'badge-neutral' }
+const badgeClass = computed(() => looks[props.type || current.value.type] || 'badge-neutral')
 </script>
 
 <style scoped>
-.status-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-1-5);
-  padding: var(--spacing-0-5) var(--spacing-2);
-  border-radius: var(--radius-full);
-  font-size: var(--text-xs);
-  font-weight: var(--font-semibold);
-  text-transform: uppercase;
-  letter-spacing: var(--tracking-wider);
-  line-height: var(--leading-none);
-  white-space: nowrap;
-}
-
-.status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-full);
-  flex-shrink: 0;
-}
-
-.status-text {
-  line-height: 1;
-}
-
-/* Success variant */
-.status-success {
-  background-color: var(--status-good-bg);
-  color: var(--status-good);
-}
-
-.status-success .status-dot {
-  background-color: var(--status-good);
-  box-shadow: 0 0 0 2px var(--status-good-subtle);
-}
-
-/* Warning variant */
-.status-warning {
-  background-color: var(--status-warn-bg);
-  color: var(--status-warn);
-}
-
-.status-warning .status-dot {
-  background-color: var(--status-warn);
-  box-shadow: 0 0 0 2px var(--status-warn-subtle);
-}
-
-/* Error variant */
-.status-error {
-  background-color: var(--status-bad-bg);
-  color: var(--status-bad);
-}
-
-.status-error .status-dot {
-  background-color: var(--status-bad);
-  box-shadow: 0 0 0 2px var(--status-bad-subtle);
-}
-
-/* Neutral variant */
-.status-neutral {
-  background-color: var(--status-neutral-bg);
-  color: var(--status-neutral);
-}
-
-.status-neutral .status-dot {
-  background-color: var(--status-neutral);
-  box-shadow: 0 0 0 2px var(--bg-hover);
-}
-
-/* Mobile responsive */
-@media (max-width: 640px) {
-  .status-badge {
-    padding: var(--spacing-0-5) var(--spacing-1-5);
-    font-size: var(--text-2xs);
-  }
-  
-  .status-dot {
-    width: 5px;
-    height: 5px;
-  }
-}
+.status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
 </style>

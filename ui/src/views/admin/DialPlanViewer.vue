@@ -3,7 +3,7 @@
     <div class="view-header">
       <div>
         <h2>Dial Plan Viewer</h2>
-        <p class="text-muted text-sm intro">Every step your calls go through, in the order the phone system checks them. It's built from your settings, so nothing is changed here: use a step's link to edit it. Enter a number to see the way a call would take. No call is placed.</p>
+        <p class="text-muted text-sm intro">Every step your calls go through, in the order they're checked. Enter a number to see which way a call would take; no call is placed.</p>
       </div>
     </div>
 
@@ -218,20 +218,12 @@ const copyXML = async () => {
 </script>
 
 <style scoped>
-.view-header { margin-bottom: var(--spacing-lg); }
 .intro { max-width: 76ch; }
-.try-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 14px; }
+.try-form { padding: 16px; border: 1px solid var(--border-color); border-radius: var(--radius-lg); background: var(--bg-card); display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 14px; }
 .direction { display: flex; flex-direction: column; gap: 6px; border: none; padding: 0; margin: 0 8px 4px 0; font-size: 13px; }
 .direction label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-.input-field { box-sizing: border-box; width: 100%; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 14px; background: #fff; }
-.input-field:focus { outline: none; border-color: var(--primary-color); box-shadow: 0 0 0 3px rgba(79, 70, 229, .12); }
+.input-field { width: 100%; }
 .code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-.btn-primary, .btn-secondary { padding: 9px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
-.btn-primary { background: var(--primary-color); color: #fff; border: 1px solid var(--primary-color); }
-.btn-primary:disabled { opacity: .5; cursor: not-allowed; }
-.btn-secondary { background: #fff; color: var(--text-main); border: 1px solid var(--border-color); }
-.btn-link { background: none; border: none; padding: 0; color: var(--primary-color); font-size: 12px; font-weight: 500; cursor: pointer; text-decoration: none; }
-.btn-link:hover { text-decoration: underline; }
 .form-error { padding: 10px 14px; border-radius: 6px; background: #fef2f2; color: #b91c1c; font-size: 13px; }
 .note { padding: 12px 14px; border-radius: 6px; background: #f8fafc; color: var(--text-muted); font-size: 13px; }
 .result { padding: 14px 16px; margin-bottom: 18px; border: 1px solid var(--border-color); border-radius: 8px; background: #f8fafc; font-size: 13px; }
@@ -255,7 +247,7 @@ const copyXML = async () => {
 .count { font-weight: 400; color: var(--text-muted); }
 .steps { list-style: none; margin: 0; padding: 0; }
 .steps li { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 4px 16px; padding: 10px 14px; border-top: 1px solid var(--border-color); font-size: 13px; }
-.steps li.is-yes { background: #f0fdf4; box-shadow: inset 3px 0 0 #16a34a; }
+.steps li.is-yes { background: #f0fdf4; }
 .steps li.is-unknown { background: #fffbeb; }
 .steps li.is-no, .steps li.is-skipped, .steps li.is-late { color: var(--text-muted); }
 .what, .does { overflow-wrap: anywhere; }

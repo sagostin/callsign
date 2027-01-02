@@ -2,9 +2,9 @@
   <div class="login-container">
     <div class="login-card">
       <div class="brand-header">
-        <div class="logo-box admin">A</div>
-        <h1 class="brand-title">Admin Portal</h1>
-        <p class="text-muted">System & Tenant Administration</p>
+        <div class="logo-box">C</div>
+        <h1 class="brand-title">CallSign</h1>
+        <p class="text-muted">Admin portal</p>
       </div>
 
       <TwoStepCode
@@ -27,7 +27,6 @@
             v-model="username"
             type="text" 
             class="input-field" 
-            placeholder="admin" 
             autofocus
             :disabled="isLoading"
           >
@@ -39,7 +38,7 @@
             v-model="password"
             type="password" 
             class="input-field" 
-            placeholder="••••••"
+            
             :disabled="isLoading"
           >
         </div>
@@ -50,7 +49,7 @@
           :disabled="isLoading || !username || !password"
         >
           <span v-if="isLoading" class="spinner"></span>
-          <span v-else>Login</span>
+          <span v-else>Sign in</span>
         </button>
 
         <template v-if="providers.length">
@@ -61,14 +60,14 @@
             class="btn-secondary full-width sso-button"
             :href="`/api/auth/sso/${p.id}/start`"
           >
-            Sign in with {{ p.name }}<span v-if="p.system" class="sso-note"> (system admins)</span>
+            Sign in with {{ p.name }}<span v-if="p.system" class="text-muted"> (system admins)</span>
           </a>
         </template>
       </form>
       
       <div class="footer-links">
         <router-link v-if="!challenge" to="/forgot-password">Forgot password?</router-link>
-        <router-link to="/login">Switch to User Portal</router-link>
+        <router-link to="/login">User portal</router-link>
       </div>
     </div>
   </div>
@@ -187,189 +186,3 @@ function signedIn() {
   }
 }
 </script>
-
-<style scoped>
-.sso-divider {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 18px 0 12px;
-  color: #94a3b8;
-  font-size: 12px;
-}
-.sso-divider::before, .sso-divider::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: rgba(255, 255, 255, 0.1);
-}
-.sso-button {
-  display: block;
-  text-align: center;
-  text-decoration: none;
-  margin-top: 8px;
-}
-.sso-note {
-  opacity: 0.7;
-  font-size: 12px;
-}
-.notice-banner {
-  background: rgba(34, 197, 94, 0.1);
-  border: 1px solid rgba(34, 197, 94, 0.3);
-  color: #15803d;
-  padding: 10px 12px;
-  border-radius: 6px;
-  font-size: 13px;
-  margin-bottom: 16px;
-}
-.login-container {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(135deg, #0f172a 0%, #1e1e2e 100%);
-}
-
-.login-card {
-  background: #1e293b;
-  padding: 40px;
-  border-radius: 12px;
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
-  width: 100%;
-  max-width: 380px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.brand-header {
-  text-align: center;
-  margin-bottom: 32px;
-}
-
-.logo-box {
-  width: 56px;
-  height: 56px;
-  background: linear-gradient(135deg, #475569, #64748b);
-  color: white;
-  font-size: 28px;
-  font-weight: bold;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0 auto 16px;
-}
-
-.brand-title {
-  color: #f8fafc;
-  font-size: 1.75rem;
-  font-weight: 700;
-  margin-bottom: 4px;
-}
-
-.error-banner {
-  background: rgba(239, 68, 68, 0.15);
-  border: 1px solid #ef4444;
-  color: #fca5a5;
-  padding: 12px;
-  border-radius: 8px;
-  margin-bottom: 16px;
-  font-size: 14px;
-  text-align: center;
-}
-
-.form-group {
-  margin-bottom: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-label {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: #94a3b8;
-}
-
-.input-field {
-  padding: 14px 16px;
-  border: 1px solid #334155;
-  border-radius: 8px;
-  font-size: 15px;
-  outline: none;
-  background: #0f172a;
-  color: #f8fafc;
-  transition: border-color 0.2s, box-shadow 0.2s;
-}
-
-.input-field:focus { 
-  border-color: #64748b;
-  box-shadow: 0 0 0 3px rgba(100, 116, 139, 0.2);
-}
-
-.input-field:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.btn-primary {
-  background: linear-gradient(135deg, #475569, #64748b);
-  color: white;
-  border: none;
-  padding: 14px;
-  border-radius: 8px;
-  font-weight: 600;
-  cursor: pointer;
-  margin-top: 8px;
-  font-size: 15px;
-  transition: transform 0.2s, box-shadow 0.2s;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-
-.btn-primary:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 10px 20px -5px rgba(0, 0, 0, 0.3);
-}
-
-.btn-primary:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.full-width { width: 100%; }
-
-.spinner {
-  width: 18px;
-  height: 18px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: white;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-.footer-links {
-  margin-top: 24px;
-  text-align: center;
-  font-size: 13px;
-}
-
-.footer-links a + a::before { content: '·'; margin: 0 8px; }
-
-.footer-links a { 
-  color: #94a3b8; 
-  text-decoration: none;
-  transition: color 0.2s;
-}
-
-.footer-links a:hover { color: #cbd5e1; }
-
-.text-muted { color: #94a3b8; font-size: 14px; }
-</style>

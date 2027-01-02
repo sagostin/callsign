@@ -3,12 +3,12 @@
     <!-- Device Binding Bar -->
     <div class="device-bar">
       <div class="device-selector">
-        <span class="selector-label" id="sp-device">Active Device:</span>
+        <span class="selector-label" id="sp-device">Call from</span>
         <button type="button" class="device-dropdown" aria-describedby="sp-device" :aria-expanded="showDeviceMenu" @click="showDeviceMenu = !showDeviceMenu" @keydown.esc="showDeviceMenu = false">
           <span class="current-device">
             <component :is="getDeviceIcon(boundDevice)" class="device-icon" />
-            <span class="device-name">{{ boundDevice?.name || 'Select Device' }}</span>
-            <span class="device-status" :class="boundDevice?.status">{{ boundDevice?.status }}</span>
+            <span class="device-name">{{ boundDevice?.name || 'Choose a device' }}</span>
+            <span v-if="boundDevice?.status === 'offline'" class="device-status offline">Offline</span>
           </span>
           <ChevronDownIcon class="chevron" />
         </button>
@@ -36,6 +36,9 @@
         </div>
       </div>
 
+      <div class="connection-status" :class="sipState" role="status">
+        <span class="status-dot"></span>{{ sipStateLabel }}
+      </div>
     </div>
 
     <AppPrompt v-if="!onCall" />
@@ -43,11 +46,6 @@
     <div class="dialer-main">
       <!-- Dialer Panel -->
       <div class="dialer-panel">
-        <!-- Connection Status -->
-        <div class="connection-status" :class="sipState">
-          <div class="status-dot"></div>
-          <span>{{ sipStateLabel }}</span>
-        </div>
         <p v-if="phone.elsewhere" class="elsewhere" role="status">
           {{ phone.busyThere ? "There's a call in the other window. Try again when it's over." : 'Calls ring in the window that has the phone.' }}
           <button type="button" class="btn-link" @click="useHere">Use it here</button>
@@ -171,7 +169,7 @@
             <button type="button" :aria-pressed="side === 'recent'" @click="side = 'recent'">Recent</button>
             <button type="button" :aria-pressed="side === 'colleagues'" @click="side = 'colleagues'">Colleagues</button>
           </div>
-          <button class="btn-link" @click="$router.push(side === 'recent' ? '/history' : '/contacts')">View All</button>
+          <button class="btn-link" @click="$router.push(side === 'recent' ? '/history' : '/contacts')">View all</button>
         </div>
 
         <template v-if="side === 'colleagues'">
@@ -200,10 +198,10 @@
               <PhoneIncomingIcon v-else class="icon-sm" />
             </div>
             <div class="call-details">
-              <span class="caller">{{ call.name || call.number }}</span>
-              <span class="meta">{{ call.duration ? call.duration + ' - ' : '' }}{{ call.time }}</span>
+              <span class="caller">{{ nameFor(call) }}</span>
+              <span class="meta">{{ call.duration ? call.duration + ', ' : '' }}{{ call.time }}</span>
             </div>
-            <button :aria-label="`Call ${call.name || call.number}`" class="call-back-btn" @click.stop="dialNumber(call.number)">
+            <button :aria-label="`Call ${nameFor(call)}`" class="call-back-btn" @click.stop="dialNumber(call.number)">
               <PhoneIcon class="icon-xs" />
             </button>
           </div>
@@ -216,24 +214,23 @@
     <div v-if="showTransferModal" class="modal-overlay" @click.self="showTransferModal = false">
       <div class="modal-card small">
         <div class="modal-header">
-          <h3>Transfer Call</h3>
+          <h3>Transfer call</h3>
           <button aria-label="Close" class="btn-icon" @click="showTransferModal = false"><XIcon class="icon-sm" /></button>
         </div>
         <div class="modal-body">
           <!-- A desk phone makes attended transfers with its own keys -->
           <template v-if="onSoftphone">
             <div class="transfer-tabs">
-              <button :class="{ active: transferType === 'blind' }" :aria-pressed="transferType === 'blind'" @click="transferType = 'blind'">Blind Transfer</button>
-              <button :class="{ active: transferType === 'attended' }" :aria-pressed="transferType === 'attended'" @click="transferType = 'attended'">Attended</button>
+              <button :class="{ active: transferType === 'blind' }" :aria-pressed="transferType === 'blind'" @click="transferType = 'blind'">Straight away</button>
+              <button :class="{ active: transferType === 'attended' }" :aria-pressed="transferType === 'attended'" @click="transferType = 'attended'">Speak first</button>
             </div>
             <p class="transfer-help">{{ transferType === 'attended' ? 'Speak to them first. The caller waits on hold until you complete the transfer.' : 'Send the caller straight there.' }}</p>
           </template>
           <div class="form-group">
-            <label for="sp-transfer">Transfer To</label>
+            <label for="sp-transfer">Transfer to</label>
             <input id="sp-transfer" v-model="transferTarget" class="input-field" placeholder="Extension or number">
           </div>
           <div class="quick-transfer">
-            <span class="quick-label">Quick:</span>
             <button class="quick-btn" v-for="qt in quickTransferTargets" :key="qt.ext" @click="transferTarget = qt.ext">{{ qt.name }} <ColleagueStatus :ext="qt.ext" /></button>
             <button class="quick-btn" @click="transferTarget = '*98'">Voicemail</button>
           </div>
@@ -568,6 +565,7 @@ const executeTransfer = async () => {
 // ============================================
 
 const recentCalls = ref([])
+const nameFor = (call) => call.name || people.value.find((p) => p.ext === call.number)?.name || call.number
 
 const fetchRecentCalls = async () => {
   try {
@@ -653,15 +651,14 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px;
-  background: white;
-  border-bottom: 1px solid var(--border-color);
-  margin-bottom: 16px;
-  border-radius: var(--radius-md);
+  gap: 12px;
+  margin: 0 auto 12px;
+  width: 100%;
+  max-width: 900px;
 }
 
-.device-selector { position: relative; max-width: 100%; }
-.selector-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; font-weight: 600; margin-right: 12px; }
+.device-selector { position: relative; display: flex; align-items: center; gap: 12px; max-width: 100%; }
+.selector-label { font-size: 13px; margin: 0; color: var(--text-primary); font-weight: 500; }
 
 .device-dropdown, .device-option { font: inherit; color: inherit; text-align: left; }
 .device-option { width: 100%; border: none; background: none; }
@@ -670,8 +667,9 @@ onMounted(async () => {
   align-items: center;
   gap: 10px;
   padding: 8px 12px;
-  background: var(--bg-app);
-  border: 1px solid var(--border-color);
+  min-height: var(--control);
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   cursor: pointer;
 }
@@ -680,7 +678,7 @@ onMounted(async () => {
 .current-device { display: flex; align-items: center; gap: 8px; }
 .device-icon { width: 18px; height: 18px; color: var(--text-muted); }
 .device-name { font-size: 13px; font-weight: 600; }
-.device-status { font-size: 10px; padding: 2px 6px; border-radius: 4px; text-transform: uppercase; font-weight: 600; }
+.device-status { font-size: 12px; padding: 2px 6px; border-radius: 4px; text-transform: capitalize; font-weight: 500; }
 .device-status.online { background: #dcfce7; color: #16a34a; }
 .device-status.offline { background: #fee2e2; color: #dc2626; }
 .chevron { width: 16px; height: 16px; color: var(--text-muted); }
@@ -699,7 +697,7 @@ onMounted(async () => {
   overflow: hidden;
 }
 
-.menu-header { padding: 12px 16px; font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; background: var(--bg-app); }
+.menu-header { padding: 12px 16px; font-size: 12px; font-weight: 500; color: var(--text-muted); background: var(--bg-app); }
 
 .device-option {
   display: flex;
@@ -731,7 +729,8 @@ onMounted(async () => {
   background: white;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
-  padding: 24px;
+  align-self: flex-start;
+  padding: 20px 24px 24px;
   width: 340px;
   display: flex;
   flex-direction: column;
@@ -742,28 +741,24 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  margin-bottom: 16px;
-  padding: 4px 12px;
-  border-radius: 20px;
-  background: var(--bg-app);
-  color: var(--text-muted);
+  color: var(--text-secondary);
+  font-size: 13px;
+  white-space: nowrap;
 }
-.connection-status.registered { background: #dcfce7; color: #16a34a; }
-.connection-status.connecting { background: #fef3c7; color: #b45309; }
-.status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--status-neutral); }
+.connection-status.registered .status-dot { background: #16a34a; }
+.connection-status.connecting .status-dot { background: #d97706; }
 
-.display { width: 100%; text-align: center; margin-bottom: 20px; min-height: 80px; }
+.display { width: 100%; text-align: center; margin-bottom: 16px; min-height: 64px; }
 
 .call-info { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.call-direction { font-size: 10px; text-transform: uppercase; font-weight: 700; padding: 2px 8px; border-radius: 4px; }
+.call-direction { font-size: 12px; text-transform: capitalize; font-weight: 500; padding: 2px 8px; border-radius: 4px; }
 .call-direction.inbound { background: #dcfce7; color: #16a34a; }
 .call-direction.outbound { background: #dbeafe; color: #2563eb; }
 .remote-name { font-size: 18px; font-weight: 700; color: var(--text-primary); }
-.remote-number { font-size: 14px; color: var(--text-muted); font-family: monospace; }
+.remote-number { font-size: 14px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .call-status { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
-.call-timer { font-size: 24px; font-weight: 700; color: var(--primary-color); font-family: monospace; margin-top: 8px; }
+.call-timer { font-size: 24px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; margin-top: 8px; }
 .call-timer.recording { color: #ef4444; position: relative; padding-left: 18px; }
 .call-timer.recording::before { content: ''; position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 10px; height: 10px; background: #ef4444; border-radius: 50%; animation: pulse 1s infinite; }
 
@@ -774,15 +769,17 @@ onMounted(async () => {
   font-weight: 600;
   text-align: center;
   outline: none;
-  font-family: monospace;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
 }
 
 .number-display:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; border-radius: var(--radius-sm); }
-.number-display::placeholder { font-size: 16px; font-family: inherit; }
+.number-display::placeholder { color: var(--text-placeholder); font-size: 16px; font-weight: 400; }
 .no-calls { font-size: 13px; color: var(--text-muted); margin: 0; }
 
 /* Keypad */
-.keypad { display: flex; flex-direction: column; gap: 12px; margin-bottom: 24px; }
+.keypad { display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px; }
 .key-row { display: flex; gap: 16px; }
 
 .key-btn {
@@ -796,30 +793,29 @@ onMounted(async () => {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: var(--transition-colors);
 }
-.key-btn:hover { background: var(--bg-app); border-color: var(--primary-color); transform: scale(1.05); }
-.key-btn:active { transform: scale(0.95); }
+.key-btn:hover { background: var(--bg-app); border-color: var(--primary-color); }
 
 .digit { font-size: 24px; font-weight: 500; color: var(--text-primary); line-height: 1; }
-.letters { font-size: 9px; color: var(--text-muted); letter-spacing: 1px; margin-top: 2px; }
+.letters { font-size: 10px; color: var(--text-muted); margin-top: 2px; }
 
 /* Call Controls */
-.call-controls { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; justify-content: center; }
+.call-controls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 20px; }
 
 .control-btn {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  padding: 10px 14px;
+  padding: 10px 4px;
   background: var(--bg-app);
   border: 1px solid var(--border-color);
   border-radius: 8px;
   cursor: pointer;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--text-main);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
 }
 .control-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
 .control-btn.recording { border-color: #ef4444; color: #b91c1c; }
@@ -827,7 +823,7 @@ onMounted(async () => {
 .control-icon { width: 18px; height: 18px; }
 
 /* Action Buttons */
-.actions { margin-bottom: 16px; display: flex; justify-content: center; gap: 32px; }
+.actions { display: flex; justify-content: center; gap: 32px; }
 
 .call-btn {
   width: 64px;
@@ -839,16 +835,14 @@ onMounted(async () => {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-  transition: all 0.15s ease;
+  transition: var(--transition-colors);
 }
-.call-btn:hover { transform: scale(1.08); }
-.call-btn:active { transform: scale(0.95); }
-.call-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+.call-btn:disabled { background: var(--bg-muted); color: var(--text-muted); cursor: not-allowed; }
+.call-btn:hover:not(:disabled) { filter: brightness(0.94); }
 
-.call-btn.dial { background: linear-gradient(135deg, #22c55e, #16a34a); }
-.call-btn.answer { background: linear-gradient(135deg, #22c55e, #16a34a); animation: pulse-ring 1.5s infinite; }
-.call-btn.hangup { background: linear-gradient(135deg, #ef4444, #dc2626); }
+.call-btn.dial:not(:disabled) { background: #15803d; }
+.call-btn.answer { background: #15803d; animation: pulse-ring 1.5s infinite; }
+.call-btn.hangup { background: #dc2626; }
 
 @keyframes pulse-ring {
   0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.5); }
@@ -876,20 +870,20 @@ onMounted(async () => {
   background: white;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
-  padding: 20px;
+  padding: 16px 20px;
 }
 
 .recent-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
 
 .side-tabs { display: flex; gap: 16px; }
-.side-tabs button { padding: 0 0 4px; background: none; border: none; border-bottom: 2px solid transparent; font: inherit; font-size: 15px; font-weight: 600; color: var(--text-muted); cursor: pointer; }
+.side-tabs button { padding: 0 0 4px; background: none; border: none; border-bottom: 2px solid transparent; font: inherit; font-size: 14px; font-weight: 500; color: var(--text-secondary); cursor: pointer; }
 .side-tabs button[aria-pressed="true"] { color: var(--text-primary); border-bottom-color: var(--primary-color); }
 .find { width: 100%; margin-bottom: 12px; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font: inherit; font-size: 13px; }
 .people { max-height: 480px; overflow-y: auto; }
 .people .call-details { min-width: 0; }
 .dialled { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 10px; margin-top: 4px; font-size: 12px; }
 
-.call-list { display: flex; flex-direction: column; gap: 8px; }
+.call-list { display: flex; flex-direction: column; margin: 0 -10px; }
 
 .call-item {
   display: flex;
@@ -915,7 +909,7 @@ onMounted(async () => {
 
 .call-details { flex: 1; display: flex; flex-direction: column; }
 .caller { font-weight: 600; font-size: 13px; color: var(--text-primary); }
-.meta { font-size: 11px; color: var(--text-muted); }
+.meta { font-size: 12px; color: var(--text-muted); }
 
 .call-back-btn {
   width: 32px;
@@ -929,20 +923,15 @@ onMounted(async () => {
   cursor: pointer;
   color: var(--text-muted);
   opacity: 0;
-  transition: all 0.15s;
+  transition: var(--transition-colors);
 }
 .call-item:hover .call-back-btn, .call-back-btn:focus-visible { opacity: 1; }
 @media (hover: none) { .call-back-btn { opacity: 1; } }
 .call-back-btn:hover { background: var(--primary-color); color: white; border-color: var(--primary-color); }
 
 /* Modal */
-.modal-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); }
-.modal-card { background: white; border-radius: var(--radius-md); width: 100%; max-width: 400px; }
+.modal-card { width: 100%; max-width: 400px; }
 .modal-card.small { max-width: 360px; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { font-size: 16px; font-weight: 700; margin: 0; }
-.modal-body { padding: 20px; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
 
 .transfer-tabs { display: flex; gap: 4px; margin-bottom: 16px; background: var(--bg-app); padding: 4px; border-radius: 8px; }
 .transfer-tabs button { flex: 1; padding: 8px; border: none; background: transparent; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; }
@@ -959,19 +948,10 @@ onMounted(async () => {
 
 .quick-transfer { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
 .quick-label { font-size: 11px; color: var(--text-muted); }
-.quick-btn { padding: 4px 10px; border: 1px solid var(--border-color); background: white; border-radius: 4px; font-size: 11px; cursor: pointer; }
+.quick-btn { padding: 6px 10px; border: 1px solid var(--border-color); background: white; border-radius: 6px; font-size: 13px; cursor: pointer; }
 .quick-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
 
 /* Buttons */
-.btn-primary { background-color: var(--primary-color); color: white; border: none; padding: 10px 20px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; }
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); padding: 10px 20px; border-radius: var(--radius-sm); font-weight: 500; cursor: pointer; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; font-weight: 500; cursor: pointer; }
-.btn-icon { background: none; border: none; cursor: pointer; color: var(--text-muted); padding: 4px; }
-
-.form-group { display: flex; flex-direction: column; gap: 6px; }
-.form-group label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
-.input-field { padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 14px; }
 
 .icon-lg { width: 28px; height: 28px; }
 .icon-sm { width: 16px; height: 16px; }
@@ -984,9 +964,14 @@ onMounted(async () => {
 
 @media (max-width: 768px) {
   .softphone-container { height: auto; }
-  .device-bar { flex-wrap: wrap; gap: 12px; }
   .dialer-main { flex-direction: column; gap: 16px; }
-  .dialer-panel { width: 100%; padding: 16px; }
+  .selector-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .dialer-panel { width: 100%; padding: 12px 16px 16px; }
+  .display { min-height: 52px; margin-bottom: 8px; }
+  .call-controls { grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .keypad { gap: 8px; margin-bottom: 14px; }
+  .key-btn { width: 60px; height: 60px; }
+  .key-row { gap: 24px; }
   .side { display: contents; }
   .recent-calls { flex: none; padding: 16px; }
   .call-back-btn { width: 40px; height: 40px; opacity: 1; }

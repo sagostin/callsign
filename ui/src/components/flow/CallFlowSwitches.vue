@@ -98,7 +98,7 @@ async function remove(f) {
 </script>
 
 <style scoped>
-.switches { flex: 1; overflow: auto; padding: 20px; background: var(--bg-app); }
+.switches { flex: 1; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 16px; align-items: start; }
 .card { display: flex; flex-direction: column; gap: 12px; padding: 16px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); font-size: 13px; }
 header { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px 12px; }
@@ -116,7 +116,6 @@ footer .muted { margin-right: auto; }
 .link { padding: 0; border: none; background: none; font-size: 13px; font-weight: 500; color: var(--primary-color); text-decoration: none; cursor: pointer; }
 .link:hover { text-decoration: underline; }
 .link.bad { color: var(--status-bad); }
-.btn-secondary { min-height: 34px; padding: 6px 14px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--bg-card); font-size: 13px; font-weight: 500; cursor: pointer; }
 button:focus-visible, a:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
 .error { color: var(--status-bad); }
 .none { display: grid; gap: 6px; padding: 48px 16px; text-align: center; }

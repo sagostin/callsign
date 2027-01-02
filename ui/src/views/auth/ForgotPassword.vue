@@ -6,8 +6,8 @@
       <p>For admin accounts. Enter your account's email address and we'll send you a link to choose a new password.</p>
       <p v-if="error" class="error-banner" role="alert">{{ error }}</p>
       <label for="forgot-email">Email address</label>
-      <input id="forgot-email" v-model="email" type="email" autocomplete="email" autofocus required>
-      <button class="go" :disabled="busy || !email">{{ busy ? 'Sending…' : 'Send link' }}</button>
+      <input class="input-field" id="forgot-email" v-model="email" type="email" autocomplete="email" autofocus required>
+      <button class="btn-primary full-width" :disabled="busy || !email">{{ busy ? 'Sending…' : 'Send link' }}</button>
     </form>
     <p class="users">Signing in to the user portal with an extension? Your administrator sets that password.</p>
   </SignInCard>
@@ -46,5 +46,5 @@ async function ask() {
 </script>
 
 <style scoped>
-.users { margin: 20px 0 0; font-size: 12px; color: #94a3b8; }
+.users { margin: 20px 0 0; font-size: 12px; color: var(--text-muted); }
 </style>

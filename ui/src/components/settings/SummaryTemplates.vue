@@ -330,7 +330,6 @@ onMounted(refresh)
   font-weight: 600; color: var(--text-muted); cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
 }
 .kind-tab.active { color: var(--primary-color); border-bottom-color: var(--primary-color); }
-.badge { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: var(--primary-light); color: var(--primary-color); }
 .source { font-size: 12px; color: var(--text-muted); margin: 12px 0 4px; }
 .where { font-size: 12px; color: var(--text-secondary); margin: 0 0 16px; }
 .where.off { color: #b45309; }
@@ -339,9 +338,8 @@ onMounted(refresh)
 .editor { display: flex; flex-direction: column; gap: 4px; }
 .field-label { display: block; font-size: 12px; font-weight: 600; margin: 8px 0 6px; color: var(--text-main); }
 .opt { font-weight: 400; color: var(--text-muted); }
-.input-field { padding: 8px 10px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 13px; font-family: inherit; }
 .wide { width: 100%; box-sizing: border-box; }
-.hint { font-size: 12px; color: var(--text-muted); margin: 4px 0 0; max-width: 72ch; }
+.hint { max-width: 72ch; }
 .builtin { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
 .builtin summary { cursor: pointer; font-weight: 600; }
 .builtin dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0 0; }
@@ -355,11 +353,9 @@ onMounted(refresh)
 .icon-btn:hover { color: #b91c1c; border-color: var(--border-color); }
 .icon { width: 14px; height: 14px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
-.btn-primary, .btn-secondary { display: inline-flex; align-items: center; gap: 6px; }
 .btn-secondary { align-self: flex-start; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: 13px; cursor: pointer; padding: 8px 4px; }
 .preview { border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: #f8fafc; padding: 14px; align-self: start; }
-.preview-label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
+.preview-label { font-size: 12px; font-weight: 500; color: var(--text-muted); }
 .result { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-color); }
 .gist { margin: 0 0 8px; font-size: 14px; line-height: 1.5; color: var(--text-primary); }
 .result dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }

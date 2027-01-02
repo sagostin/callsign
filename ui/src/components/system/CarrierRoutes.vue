@@ -14,7 +14,7 @@
     <div v-if="loadError" class="cr-error">{{ loadError }}</div>
     <div v-else-if="!routes.length" class="cr-empty">No carrier routes yet. Outside calls have nowhere to go until you add one.</div>
 
-    <table v-else class="cr-table">
+    <table v-stack v-else class="cr-table">
       <thead>
         <tr><th>#</th><th>Route</th><th>Matches</th><th>Class</th><th>Trunk</th><th>Sends</th><th>On</th><th></th></tr>
       </thead>
@@ -365,14 +365,7 @@ async function remove() {
 <style scoped>
 .carrier-routes { margin-bottom: 24px; }
 /* Inputs and buttons are styled per page in this app, so carry our own. */
-.input-field { width: 100%; box-sizing: border-box; padding: 9px 11px; border: 1px solid var(--border-color); border-radius: var(--radius-sm, 6px); font-size: 14px; background: #fff; }
-.input-field.code { font-family: ui-monospace, monospace; background: #f8fafc; }
-.input-field:focus { outline: none; border-color: var(--primary-color); box-shadow: 0 0 0 3px rgba(79, 70, 229, .12); }
-.btn-primary, .btn-secondary, .btn-danger { padding: 8px 16px; border-radius: var(--radius-sm, 6px); font-size: var(--text-sm, 13px); font-weight: 500; cursor: pointer; white-space: nowrap; }
-.btn-primary { background: var(--primary-color); color: #fff; border: none; }
-.btn-primary:disabled { opacity: .5; cursor: not-allowed; }
-.btn-secondary { background: #fff; color: var(--text-main); border: 1px solid var(--border-color); }
-.btn-danger { background: #dc2626; color: #fff; border: none; }
+.input-field { width: 100%; }
 .cr-on { display: inline-flex; width: 16px; height: 16px; accent-color: var(--primary-color); cursor: pointer; }
 .cr-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 12px; }
 @media (max-width: 768px) { .cr-head { flex-direction: column; } }
@@ -380,9 +373,7 @@ async function remove() {
 .cr-head h3 { margin: 0 0 4px; }
 .cr-head p { margin: 0; max-width: 62ch; }
 .cr-table { width: 100%; border-collapse: collapse; background: var(--bg-card, #fff); border: 1px solid var(--border-color); border-radius: var(--radius-md, 8px); overflow: hidden; }
-.cr-table th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); padding: 8px 10px; border-bottom: 1px solid var(--border-color); }
-.cr-table td { padding: 10px; border-bottom: 1px solid var(--border-color); vertical-align: top; font-size: 13px; }
-.cr-table tr:last-child td { border-bottom: none; }
+.cr-table td { vertical-align: top; }
 .cr-table tr.off td { opacity: .55; }
 .cr-table .num { color: var(--text-muted); width: 36px; }
 .cr-table .actions { white-space: nowrap; text-align: right; }
@@ -390,8 +381,6 @@ async function remove() {
 .cls.international, .cls.premium { background: #fee2e2; color: #b91c1c; }
 .cls.emergency { background: #fef3c7; color: #92400e; }
 .warn { color: #b45309; font-size: 12px; }
-.btn-link { background: none; border: none; color: var(--primary-color, #4f46e5); cursor: pointer; font-size: 13px; padding: 2px 6px; }
-.btn-link.danger { color: #dc2626; }
 .cr-empty, .cr-error { padding: 12px 14px; border-radius: 8px; font-size: 13px; }
 .cr-empty { background: #fffbeb; color: #92400e; }
 .cr-error { background: #fef2f2; color: #b91c1c; }
@@ -399,12 +388,8 @@ async function remove() {
 .cr-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .cr-row3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; }
 .cr-example { font-size: 13px; color: var(--text-muted); margin: 0 0 12px; }
-.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; z-index: 2000; padding: 16px; }
-.modal-card { background: #fff; border-radius: var(--radius-md, 8px); width: 620px; max-height: 90vh; overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,.15); }
+.modal-card { width: 620px; }
 .modal-card.small { width: 420px; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 18px 22px 12px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { margin: 0; }
-.modal-body { padding: 16px 22px; display: flex; flex-direction: column; gap: 10px; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--border-color); }
+.modal-body { display: flex; flex-direction: column; gap: 10px; }
 .checkbox-row { display: flex; gap: 8px; align-items: center; font-size: 13px; margin-top: 4px; }
 </style>

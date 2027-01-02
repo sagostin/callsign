@@ -2,7 +2,7 @@
   <div class="view-header">
     <div class="header-content">
       <h2>SIP Profiles</h2>
-      <p class="text-muted text-sm">Manage SIP endpoints, ports, and view live registrations.<template v-if="server"> The profiles are the same on every server; their state is that of {{ server }}.</template></p>
+      <p v-if="server">The profiles are the same on every server; their state is that of {{ server }}.</p>
     </div>
     <div class="header-actions">
       <ServerPicker v-model="server" :servers="servers" />
@@ -40,9 +40,8 @@
 
   <!-- Live Status -->
   <div class="section-header">
-    <h3>Live Status</h3>
-    <span v-if="eslConnected" class="status-badge connected">ESL Connected</span>
-    <span v-else class="status-badge disconnected">ESL Disconnected</span>
+    <span v-if="eslConnected" class="badge badge-good">FreeSWITCH connected</span>
+    <span v-else class="badge badge-bad">FreeSWITCH not connected</span>
   </div>
   <p v-if="problem" class="live-problem" role="alert">{{ problem }}</p>
 
@@ -55,9 +54,6 @@
       @click="selectProfile(profile)"
     >
       <div class="profile-header">
-        <div class="profile-icon" :class="profile.liveStatus?.toLowerCase()">
-          <ServerIcon class="icon" />
-        </div>
         <div class="profile-info">
           <h4>{{ profile.profile_name }}</h4>
           <div class="profile-meta">
@@ -66,8 +62,7 @@
           </div>
         </div>
         <div class="profile-status">
-          <span class="status-dot" :class="profile.liveStatus?.toLowerCase()"></span>
-          <span class="status-text">{{ profile.liveStatus || 'Unknown' }}</span>
+          <StatusBadge :status="profile.liveStatus" :type="profile.liveStatus === 'RUNNING' ? 'success' : 'neutral'" />
         </div>
       </div>
 
@@ -82,7 +77,7 @@
         </div>
         <div class="stat">
           <span class="stat-value">{{ profile.calls ?? '–' }}</span>
-          <span class="stat-label">Active Calls</span>
+          <span class="stat-label">Active calls</span>
         </div>
       </div>
 
@@ -90,10 +85,10 @@
         <button class="btn-sm" @click.stop="restartProfile(profile)">
           <RefreshCwIcon class="btn-icon-sm" /> Restart
         </button>
-        <button v-if="profile.liveStatus === 'RUNNING'" class="btn-sm btn-danger" @click.stop="stopProfile(profile)">
+        <button v-if="profile.liveStatus === 'RUNNING'" class="btn-sm btn-danger-outline" @click.stop="stopProfile(profile)">
           <StopCircleIcon class="btn-icon-sm" /> Stop
         </button>
-        <button v-else class="btn-sm btn-success" @click.stop="startProfile(profile)">
+        <button v-else class="btn-sm" @click.stop="startProfile(profile)">
           <PlayCircleIcon class="btn-icon-sm" /> Start
         </button>
         <button class="btn-sm" @click.stop="$router.push(`/system/sip-profiles/${profile.id}`)">
@@ -106,7 +101,7 @@
   <!-- Registrations Panel -->
   <div v-if="selectedProfile" class="registrations-panel">
     <div class="panel-header">
-      <h3>{{ selectedProfile.profile_name }} - Registrations</h3>
+      <h3>Signed in on {{ selectedProfile.profile_name }}</h3>
       <button class="btn-link" @click="loadRegistrations(selectedProfile)">
         <RefreshCwIcon class="btn-icon-sm" /> Refresh
       </button>
@@ -128,6 +123,7 @@ import {
   Edit as EditIcon, StopCircle as StopCircleIcon, PlayCircle as PlayCircleIcon
 } from 'lucide-vue-next'
 import { systemAPI } from '@/services/api'
+import StatusBadge from '@/components/common/StatusBadge.vue'
 import ServerPicker from '@/components/system/ServerPicker.vue'
 import { useServerChoice } from '@/composables/useServerChoice'
 
@@ -309,28 +305,18 @@ async function writeFiles() {
 </script>
 
 <style scoped>
-.view-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; }
-.header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .section-header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
 .live-problem { margin: 0 0 16px; color: var(--color-danger, #b42318); }
 .section-header h3 { font-size: 14px; font-weight: 600; margin: 0; }
 
-.status-badge { font-size: 11px; padding: 4px 10px; border-radius: 99px; font-weight: 600; }
-.status-badge.connected { background: #dcfce7; color: #16a34a; }
-.status-badge.disconnected { background: #fef2f2; color: #dc2626; }
 
 .profiles-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; margin-bottom: 24px; }
 
-.profile-card { background: white; border: 1px solid var(--border-color); border-radius: 12px; padding: 16px; cursor: pointer; transition: all 0.2s; }
-.profile-card:hover { border-color: var(--primary-color); box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+.profile-card { background: white; border: 1px solid var(--border-color); border-radius: 12px; padding: 16px; cursor: pointer; transition: var(--transition-colors); }
+.profile-card:hover { border-color: var(--primary-color); }
 .profile-card.selected { border-color: var(--primary-color); box-shadow: 0 0 0 3px var(--primary-light); }
-.profile-card.running { border-left: 3px solid #22c55e; }
 
 .profile-header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
-.profile-icon { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: var(--bg-secondary); }
-.profile-icon .icon { width: 20px; height: 20px; color: var(--text-muted); }
-.profile-icon.running { background: #dcfce7; }
-.profile-icon.running .icon { color: #16a34a; }
 
 .profile-info { flex: 1; }
 .profile-info h4 { font-size: 14px; font-weight: 600; margin: 0; }
@@ -338,21 +324,12 @@ async function writeFiles() {
 .ip-badge, .port-badge { font-size: var(--text-xs); font-family: monospace; background: var(--bg-secondary); padding: 2px 6px; border-radius: 4px; }
 
 .profile-status { display: flex; align-items: center; gap: 6px; }
-.status-dot { width: 8px; height: 8px; border-radius: 50%; }
-.status-dot.running { background: #22c55e; }
-.status-text { font-size: 11px; font-weight: 600; color: var(--text-muted); }
 
 .profile-stats { display: flex; gap: 16px; padding: 12px 0; border-top: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color); margin-bottom: 12px; }
 .stat { display: flex; flex-direction: column; flex: 1; }
-.stat-value { font-size: 18px; font-weight: 700; color: var(--text-primary); }
-.stat-label { font-size: var(--text-xs); color: var(--text-muted); text-transform: uppercase; }
+.stat .stat-value { font-size: 18px; line-height: 24px; }
 
 .profile-actions { display: flex; gap: 8px; }
-.btn-sm { display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; font-size: 11px; font-weight: 500; border-radius: 6px; border: 1px solid var(--border-color); background: white; cursor: pointer; }
-.btn-sm:hover { border-color: var(--primary-color); color: var(--primary-color); }
-.btn-sm.btn-danger { border-color: #fecaca; color: #dc2626; }
-.btn-sm.btn-success { border-color: #bbf7d0; color: #16a34a; }
-.btn-icon-sm { width: 12px; height: 12px; }
 
 .registrations-panel { background: white; border: 1px solid var(--border-color); border-radius: 12px; padding: 16px; }
 .panel-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
@@ -361,21 +338,11 @@ async function writeFiles() {
 .loading-state, .empty-state { padding: 40px; text-align: center; color: var(--text-muted); }
 
 /* Buttons */
-.btn-primary { background: var(--primary-color); color: white; border: none; padding: 8px 16px; border-radius: 6px; font-weight: 500; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 6px; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); padding: 8px 16px; border-radius: 6px; font-weight: 500; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 6px; }
-.btn-secondary:hover { border-color: var(--primary-color); color: var(--primary-color); }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; cursor: pointer; display: flex; align-items: center; gap: 4px; }
-.btn-icon { width: 14px; height: 14px; }
 .spinning { animation: spin 1s linear infinite; }
 @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
 /* Modal */
-.modal-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); backdrop-filter: blur(4px); padding: 24px; }
-.modal-card { background: white; border-radius: 12px; box-shadow: 0 20px 40px rgba(0,0,0,0.2); width: 100%; max-width: 560px; max-height: 90vh; display: flex; flex-direction: column; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { font-size: 16px; font-weight: 700; margin: 0; }
-.modal-body { padding: 20px; overflow-y: auto; flex: 1; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
+.modal-card { width: 100%; max-width: 560px; display: flex; flex-direction: column; }
 
 /* Modal Tabs */
 
@@ -399,9 +366,6 @@ async function writeFiles() {
 
 /* Domains */
 
-label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
+label { font-size: 13px; font-weight: 500; color: var(--text-primary); }
 .icon-sm { width: 16px; height: 16px; }
-.profile-icon.stopped { background: #fef2f2; }
-.profile-icon.stopped .icon { color: #dc2626; }
-.status-dot.stopped { background: #dc2626; }
 </style>

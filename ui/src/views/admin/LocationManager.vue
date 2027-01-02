@@ -169,9 +169,10 @@ const remove = async (l) => {
 </script>
 
 <style scoped>
+.form-group { margin-bottom: 16px; }
 .section-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
 .section-head h3 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
-.hint { display: block; margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-muted); max-width: 65ch; }
+.hint { max-width: 65ch; }
 .empty { font-size: 13px; color: var(--text-muted); }
 .list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-color); border-radius: 8px; background: white; }
 .list li { display: flex; justify-content: space-between; gap: 16px; padding: 14px 16px; border-top: 1px solid var(--border-color); }
@@ -182,27 +183,11 @@ const remove = async (l) => {
 .warn { color: #b45309; }
 .tag { margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: #f1f5f9; color: #475569; font-size: 11px; font-weight: 600; }
 .row-actions { display: flex; align-items: flex-start; gap: 12px; white-space: nowrap; }
-.btn-primary, .btn-secondary { padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; border: none; white-space: nowrap; }
-.btn-primary { background: var(--primary-color); color: white; }
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; font-weight: 500; cursor: pointer; }
-.btn-link.danger { color: #dc2626; }
 .form-error { color: #b91c1c; font-size: 13px; }
-
-.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 100; display: flex; align-items: center; justify-content: center; }
-.modal-card { background: white; border-radius: 12px; width: 90%; max-width: 520px; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { margin: 0; font-size: 16px; }
-.close-btn { width: 28px; height: 28px; border: none; background: #f1f5f9; border-radius: 6px; font-size: 18px; cursor: pointer; }
-.modal-body { padding: 20px; max-height: 65vh; overflow-y: auto; }
-.modal-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
-.form-group { margin-bottom: 16px; }
-.form-group label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 6px; }
+.modal-card { width: 90%; max-width: 520px; }
 .form-row { display: flex; gap: 12px; }
 .form-row .form-group { flex: 1; min-width: 0; }
 .form-row .form-group.grow { flex: 2; }
-.input-field { width: 100%; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 13px; box-sizing: border-box; }
-.input-field:focus { border-color: var(--primary-color); outline: none; }
+.input-field { width: 100%; }
 .check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 </style>
