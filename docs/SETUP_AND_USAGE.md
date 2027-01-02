@@ -439,6 +439,7 @@ They see only the pages of those areas, and on a page they may only view, a note
 
 - **Calls to this number**: an extension, ring group, queue, IVR menu, voicemail, time condition, call flow, outside number and so on.
 - **Caller rules**: send some callers elsewhere, by their number.
+- **Returning callers**: first ring whoever last called this person or spoke to them, if that was within the time you pick. When they aren't free or don't answer, the call goes on as usual. You can limit it to a time condition. Call blocks and caller rules come first, and callers who hide their number are treated like everyone else. The call's history shows who was tried, or why they weren't.
 - **Fax detection**: send faxes to a fax box.
 
 **See its call flow** draws the whole way a call to it takes.
@@ -570,6 +571,7 @@ ACD (Automatic Call Distribution) queues route calls to agents. Managed at **Adm
 - **Agent Settings**: Wrap-up time, reject/busy/no-answer delays
 - **Announcements**: Position in queue, estimated wait time, periodic announcements
 - **Callbacks**: Callers can request a callback instead of waiting
+- **Returning callers**: first ring the agent who last called or spoke to an outside caller, if that agent is ready for a call. When they don't answer, the caller waits for anyone and keeps their place. That ring time counts as waiting
 - **Exit Action**: Where callers go when nobody takes the call in time
 
 **Agent Management**:

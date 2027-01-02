@@ -194,7 +194,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 
 | Method | Path | Description |
 |---|---|---|
-| CRUD | `/api/queues[/:id]` | Queue management. `answer_within` is the time to answer in, in seconds. `alert_share` (percent of the day's calls) and `alert_wait` (seconds) turn alerts on, 0 is off; `alert_emails` get them besides the admins |
+| CRUD | `/api/queues[/:id]` | Queue management. `answer_within` is the time to answer in, in seconds. `alert_share` (percent of the day's calls) and `alert_wait` (seconds) turn alerts on, 0 is off; `alert_emails` get them besides the admins. `return_hours` (0 is off, up to 2160) rings the agent an outside caller last dealt with first, for `return_ring_sec` (5 to 60) seconds |
 | GET | `/api/queues/:id/agents` | List queue agents |
 | POST | `/api/queues/:id/agents` | Add agent to queue |
 | DELETE | `/api/queues/:id/agents/:agentId` | Remove agent |
@@ -219,7 +219,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 
 | Method | Path | Description |
 |---|---|---|
-| CRUD | `/api/numbers[/:id]` | The tenant's numbers and where they ring. A tenant admin adds and removes those on its own trunks (`own_trunk_id`), and others only with `add_numbers` (below). A GET also says what may be added: `may_add`, `own_trunks` |
+| CRUD | `/api/numbers[/:id]` | The tenant's numbers and where they ring. A tenant admin adds and removes those on its own trunks (`own_trunk_id`), and others only with `add_numbers` (below). A GET also says what may be added: `may_add`, `own_trunks`. `return_hours` (0 is off, up to 2160) first rings whoever last called or spoke to the caller within that time, for `return_ring_sec` (5 to 60) seconds, only during `return_time_condition_id` if set |
 | POST | `/api/numbers/:id/location` | Assign number to E911 location |
 | DELETE | `/api/numbers/:id/location` | Unassign from location |
 

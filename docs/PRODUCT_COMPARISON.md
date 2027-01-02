@@ -40,14 +40,14 @@ What each one teaches:
 
 ## 2. Summary
 
-Of 168 items the four products list between them, CallSign has 69 working, 37 partly and 1 as a page only. It lacks 59, and 2 aren't its job.
+Of 168 items the four products list between them, CallSign has 71 working, 37 partly and 1 as a page only. It lacks 57, and 2 aren't its job.
 
 | Area | ✅ | 🟡 | 🔲 | ❌ |
 |---|---|---|---|---|
-| Calls | 19 | 6 |  | 8 |
+| Calls | 20 | 6 |  | 7 |
 | Routing and menus | 8 | 3 |  | 2 |
 | Voicemail and fax | 6 | 2 |  |  |
-| Call center | 8 | 3 |  | 4 |
+| Call center | 9 | 3 |  | 3 |
 | Outbound campaigns | 1 | 1 |  | 5 |
 | Messaging | 4 | 1 | 1 | 10 |
 | Apps, meetings and contacts | 7 | 4 |  | 9 |
@@ -56,9 +56,9 @@ Of 168 items the four products list between them, CallSign has 69 working, 37 pa
 | Reports | 1 | 2 |  | 4 |
 | Security | 5 | 3 |  | 1 |
 | Running the system | 6 | 5 |  | 4 |
-| **All** | **69** | **37** | **1** | **59** |
+| **All** | **71** | **37** | **1** | **57** |
 
-- **The core phone system holds up well.** Most gaps in basic calling are small: returning a call to the person who made it, ringing back when a busy colleague is free, moving a call between your own devices.
+- **The core phone system holds up well.** Most gaps in basic calling are small: ringing back when a busy colleague is free, moving a call between your own devices.
 - **The biggest gaps are around the calls:** ready-made CRM and Microsoft 365 links, chat between colleagues, WhatsApp and web chat, video, native mobile apps.
 - **Call centers hold up well.** Missing are skills and caller surveys.
 - **AI is ahead in some places and behind in others.** Transcripts, summaries and live captions work with a choice of providers. There is no AI that answers calls, and no way to ask questions across calls. Three of the four now sell an AI receptionist.
@@ -82,7 +82,7 @@ Of 168 items the four products list between them, CallSign has 69 working, 37 pa
 | Speed dial | S | | | | ✅ | Company lists |
 | Dial by name | S | | | | 🟡 | By a code. Not yet a menu option, and names are spoken, not recorded |
 | Call flip: move a live call to another of your devices | S | • | | | ❌ | Parking and picking up does it today |
-| Returning callers reach whoever called them (AutoCLIP) | S | | | | ❌ | |
+| Returning callers reach whoever called them (AutoCLIP) | S | | | | ✅ | Per number, with a time limit and, if wanted, hours. Also who last took their call |
 | Ring back when a busy colleague is free (camp-on) | S | | | | ❌ | |
 | Boss and secretary | S | | | | 🟡 | Call rules, lamp keys and pickup cover most of it. No single setup |
 | Hot desking | S | | | A | ✅ | `*50` and `*51` |
@@ -115,7 +115,7 @@ Of 168 items the four products list between them, CallSign has 69 working, 37 pa
 | Business hours, holidays, time zones | S | T | | | ✅ | |
 | Routing by caller or number called | S | • | | | ✅ | Caller rules per number |
 | Route by phonebook match | E | | | | 🟡 | Call rules can ask whether the caller is a contact. Numbers can't yet |
-| Return callers to the last agent they spoke to | | • | | | ❌ | |
+| Return callers to the last agent they spoke to | | • | | | ✅ | Per queue. The caller keeps their place if that agent doesn't answer |
 | Number portability, buying numbers | | • | • | C | — | Done with the carrier |
 | Show the number nearest to the person called | | X+ | | | 🟡 | Rules choose a number by tag or number list. Nothing matches area codes by itself |
 | Outbound routes and caller ID | S | • | • | C | ✅ | Ordered rules for the provider and each tenant |
@@ -322,7 +322,7 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 | 3 | [Toll-fraud guard](#toll-fraud-guard). **Done** | M | Yeastar |
 | 4 | [Alerts](#alerts-for-queues-trunks-and-attacks) for queues, trunks and attacks. **Done** | S | Yeastar, RingCentral |
 | 5 | [Notes, tags and results](#notes-tags-and-results-on-calls) on calls. **Done** | M | Yeastar, Ringover |
-| 6 | [Returning callers reach the right person](#returning-callers-reach-the-right-person) | M | Yeastar, Ringover |
+| 6 | [Returning callers reach the right person](#returning-callers-reach-the-right-person). **Done** | M | Yeastar, Ringover |
 | 7 | [Missed-call texts and ready-made replies](#missed-call-texts-and-ready-made-replies) | S | Yeastar, RingCentral |
 | | **Next: offices and call centers** | | |
 | 8 | [Queues: priority, skills, surveys](#queues-priority-skills-and-surveys) | M | Yeastar, Ringover |
@@ -405,6 +405,7 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 - **To build:** a switch on a number: try whoever last called this person, or last spoke to them, within so many hours. If they don't answer, the call carries on as usual. For queues, offer the last agent first.
 - **Watch for:** call blocks come first. Callers who hide their number are skipped. Someone on do not disturb or signed out is skipped without a wait.
 - **Done when:** extension 1001 calls a mobile, the mobile rings the main number, and 1001 rings first.
+- **Built:** number settings and queue settings each have "Returning callers". A rule for the caller on the number wins. Only the most recent person is tried, and only when their phone would ring for the call: not when they are busy, away, signed out or forwarding. A queue tries only agents who are ready for a call. Call records and the wallboard count the ring time as waiting.
 
 #### Missed-call texts and ready-made replies
 
@@ -473,7 +474,7 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 
 1. **Import extensions and company contacts.** Done. They make a trial customer's move possible.
 2. **Toll-fraud guard and alerts (done).** They should be in place before real customers' calls run through it.
-3. **Notes and results (done), returning callers, missed-call texts.** These are what people will notice day to day.
+3. **Notes and results (done), returning callers (done), missed-call texts.** These are what people will notice day to day.
 4. **A design for the AI receptionist,** started alongside, since it takes the longest to get right.
 
 ## 6. Sources and limits

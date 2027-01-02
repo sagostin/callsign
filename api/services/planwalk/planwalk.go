@@ -405,6 +405,10 @@ func (c *Call) set(a Action) {
 	}
 }
 
+// PassesVar is set ahead of a module that hands the call back to the
+// dialplan (models.ReturningVar).
+const PassesVar = "callsign_returning"
+
 // End is where a run of actions stops.
 type End struct {
 	Kind EndKind
@@ -454,6 +458,10 @@ func (c *Call) Run(steps []Step) End {
 				end.Kind = Refused
 				return end
 			case "socket":
+				if c.Vars[PassesVar] != "" { // comes back: the next action follows
+					delete(c.Vars, PassesVar)
+					continue
+				}
 				end.Kind = HandledBy
 				return end
 			case "bridge":

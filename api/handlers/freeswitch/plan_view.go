@@ -718,6 +718,9 @@ func (v *planView) doesText(kind string, e *planwalk.Extension) string {
 			case "bridge":
 				return "Calls " + hideTrunks(a.Data, v.hidden)
 			case "socket":
+				if setsOf(e)[models.ReturningVar] != "" {
+					continue // comes back
+				}
 				return "Handed to CallSign (" + setsOf(e)[route.VarName] + ")"
 			case "set", "export", "unset", "answer", "sleep", "info", "log", "limit":
 				if name, _, ok := strings.Cut(a.Data, "="); ok && a.App != "limit" && a.App != "log" {

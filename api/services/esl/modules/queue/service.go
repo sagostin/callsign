@@ -174,6 +174,9 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	// Answer
 	conn.Execute("answer", "", true)
 
+	visit := models.QueueVisit{CallUUID: uuid, CallerNumber: callerID, CallerName: callerName}
+	who := caller(db, tenant.ID, domain, call)
+
 	// ---------- Position Announcement ----------
 	// Get queue stats to announce position before joining
 	positionCount := s.getWaitingCount(queue.Name, domain)
@@ -196,7 +199,10 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	waitMinutes := sync.OnceValue(func() int {
 		return int(models.EstimatedQueueWait(db, tenant.ID, queue.Name, domain, time.Now()).Round(time.Minute).Minutes())
 	})
-	if queue.JoinSound != "" {
+	joinMessage := sync.OnceFunc(func() {
+		if queue.JoinSound == "" {
+			return
+		}
 		if f := manager.Sound(conn, tenant.ID, queue.JoinSound, func(name string) string {
 			switch name {
 			case "queue_position":
@@ -218,7 +224,12 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		}); f != "" {
 			conn.Execute("playback", f, true)
 		}
+	})
+
+	if s.ringLastAgent(conn, call, &queue, &visit, tenant.ID, domain, joinMessage, who, logger) {
+		return
 	}
+	joinMessage()
 
 	// ---------- Estimated Wait Time ----------
 	if queue.AnnounceWaitTime {
@@ -239,7 +250,6 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	}
 
 	// ---------- Callback Offer ----------
-	who := caller(db, tenant.ID, domain, call)
 	if queue.CallbackEnabled && positionCount >= queue.CallbackThreshold {
 		if err := queuecallback.Allowed(db, &queue, queuecallback.Target(db, tenant.ID, who), who.Inbound); err != nil {
 			logger.WithError(err).Info("Queue: no callback offered")
@@ -249,7 +259,6 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		// Caller declined or timed out — continue to queue
 	}
 
-	visit := models.QueueVisit{CallUUID: uuid, CallerNumber: callerID, CallerName: callerName}
 	if s.join(conn, call, &queue, tenant.ID, visit, domain, logger) != "" {
 		queuecallback.Served(db, &queue, who)
 	}
@@ -288,9 +297,12 @@ func (s *Service) join(conn *esl.Call, call *eventsocket.Event, queue *models.Qu
 	uuid := visit.CallUUID
 	ccQueue := models.SwitchQueueName(queue.Name, domain)
 
+	rangFirst := visit.ID != 0
 	logger.Infof("Joining caller to queue: %s", ccQueue)
 	qstep := func(kind, label, detail string) { models.LogCallStep(db, tenantID, uuid, kind, label, detail) }
-	qstep(models.StepQueue, models.DestinationLabel(db, tenantID, models.DestQueue, queue.Extension), "")
+	if !rangFirst {
+		qstep(models.StepQueue, models.DestinationLabel(db, tenantID, models.DestQueue, queue.Extension), "")
+	}
 
 	// ---------- Periodic Position Announcements ----------
 	// Set up periodic announcement if configured
@@ -303,15 +315,9 @@ func (s *Service) join(conn *esl.Call, call *eventsocket.Event, queue *models.Qu
 
 	// Join the queue; returns when the caller leaves it (answered by an
 	// agent and the call ended, timed out, or hung up).
-	visit.TenantID, visit.QueueID, visit.JoinedAt = tenantID, queue.ID, time.Now()
-	before := visitEnd(call, switchAgent(call.Get("Variable_cc_agent")))
-	if before.Answered > 0 {
-		// Set when that agent's side ends, just after the call gets here.
-		if out, err := manager.API("uuid_getvar " + uuid + " cc_queue_terminated_epoch"); err == nil {
-			before.Terminated, _ = strconv.Atoi(strings.TrimSpace(out))
-		}
+	if visit.ID == 0 {
+		s.startVisit(conn, call, &visit, tenantID, queue.ID)
 	}
-	visitID := models.StartQueueVisit(db, visit, before)
 	ev, err := conn.Execute("callcenter", ccQueue, true)
 	result := ""
 	if ev != nil {
@@ -355,7 +361,11 @@ func (s *Service) join(conn *esl.Call, call *eventsocket.Event, queue *models.Qu
 		}
 	}
 
-	models.FinishQueueVisit(db, visitID, visitEnd(ev, answeredBy))
+	end := visitEnd(ev, answeredBy)
+	if at := int(visit.JoinedAt.Unix()); rangFirst && end.Joined > at {
+		end.Joined = at // the wait began when the last agent rang
+	}
+	models.FinishQueueVisit(db, visit.ID, end)
 
 	// The caller waited too long (max_wait_time) or there were no agents
 	// (max_wait_time_with_no_agent): send them to the queue's exit
@@ -376,6 +386,89 @@ func (s *Service) join(conn *esl.Call, call *eventsocket.Event, queue *models.Qu
 	}
 	conn.Execute(app, data, false)
 	return answeredBy
+}
+
+// startVisit records that the caller has come to the queue, and how their
+// time in the one before it ended.
+func (s *Service) startVisit(conn *esl.Call, call *eventsocket.Event, visit *models.QueueVisit, tenantID, queueID uint) {
+	visit.TenantID, visit.QueueID, visit.JoinedAt = tenantID, queueID, time.Now()
+	// An extension that rang before they came here isn't who answers.
+	conn.Execute("unset", "dialed_user", true)
+	conn.Execute("unset", models.QueueSinceVar, true)
+	before := visitEnd(call, switchAgent(call.Get("Variable_cc_agent")))
+	if last := call.Get("Variable_" + models.LastAgentVar); last != "" {
+		// Rung ahead of that queue: mod_callcenter doesn't know they answered.
+		if before.Answered < before.Joined && call.Get("Variable_dialed_user") != "" {
+			before.Answered, before.Agent = before.Joined, last
+		}
+		conn.Execute("unset", models.LastAgentVar, true)
+	} else if before.Answered > 0 {
+		// Set when that agent's side ends, just after the call gets here.
+		if out, err := s.Manager().API("uuid_getvar " + visit.CallUUID + " cc_queue_terminated_epoch"); err == nil {
+			before.Terminated, _ = strconv.Atoi(strings.TrimSpace(out))
+		}
+	}
+	visit.ID = models.StartQueueVisit(s.Manager().DB, *visit, before)
+}
+
+// ringLastAgent rings the agent an outside caller last dealt with, if they
+// are ready for a call, before the caller joins the queue. It returns true
+// when the call is over. visit is started if anyone rang.
+func (s *Service) ringLastAgent(conn *esl.Call, call *eventsocket.Event, queue *models.Queue, visit *models.QueueVisit, tenantID uint, domain string,
+	joinMessage func(), who queuecallback.Caller, logger *log.Entry) (over bool) {
+	if queue.ReturnHours <= 0 || who.Inbound == "" {
+		return false
+	}
+	manager := s.Manager()
+	ccQueue := models.SwitchQueueName(queue.Name, domain)
+	inUse, err := queuecallback.PhonesInUse(manager)
+	if err != nil {
+		logger.WithError(err).Warn("Queue: couldn't see which agents are free")
+		return false
+	}
+	_, agents, err := queuecallback.Look(manager, ccQueue, inUse, time.Now())
+	if err != nil {
+		logger.WithError(err).Warn("Queue: couldn't see which agents are free")
+		return false
+	}
+	ready := []string{}
+	for _, a := range agents {
+		if a.State == queuecallback.AgentReady {
+			ready = append(ready, switchAgent(a.Name))
+		}
+	}
+	set := func(name, value string) { conn.Execute("set", name+"="+value, true) }
+	res := callcontrol.RingLast(conn, manager, call, callcontrol.Returning{ReturningCallers: queue.ReturningCallers, Among: ready,
+		Before: func(ext string) {
+			s.startVisit(conn, call, visit, tenantID, queue.ID)
+			models.LogCallStep(s.Manager().DB, tenantID, visit.CallUUID, models.StepQueue, models.DestinationLabel(s.Manager().DB, tenantID, models.DestQueue, queue.Extension), "")
+			// What mod_callcenter would set, for the call record.
+			for _, v := range []string{"cc_queue_answered_epoch", "cc_queue_terminated_epoch", "cc_queue_canceled_epoch", "cc_cancel_reason"} {
+				conn.Execute("unset", v, true)
+			}
+			set("cc_queue", ccQueue)
+			set("cc_agent", ext+"@"+domain)
+			set("cc_queue_joined_epoch", strconv.FormatInt(visit.JoinedAt.Unix(), 10))
+			set(models.QueueSinceVar, strconv.FormatInt(visit.JoinedAt.Unix(), 10))
+			set(models.LastAgentVar, ext)
+			joinMessage()
+		},
+		Record: func() { callcontrol.RecordQueueCall(conn, manager, tenantID, domain, queue.Extension, call) },
+	})
+	if res.Ext == "" {
+		return false
+	}
+	if res.Answered {
+		queuecallback.Served(manager.DB, queue, who)
+	}
+	if res.Over {
+		return true // the call record closes the visit
+	}
+	conn.Execute("unset", models.LastAgentVar, true)
+	conn.Execute("unset", "cc_agent", true)
+	// Their place in line counts from when they came.
+	set("cc_base_score", strconv.Itoa(int(time.Since(visit.JoinedAt).Seconds())))
+	return false
 }
 
 // switchAgent is the extension in FreeSWITCH's name for an agent, "1001@domain".

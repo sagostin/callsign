@@ -764,6 +764,9 @@ func (h *Handler) DeleteTimeCondition(c *fiber.Ctx) error {
 	if used := models.CallRulesUsing(h.DB, tenantID, models.CondTimeCondition, condition.ID); len(used) > 0 {
 		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Call handling rules use its hours (" + strings.Join(used, ", ") + "). Change them first."})
 	}
+	if used := models.NumbersReturningBy(h.DB, tenantID, condition.ID); len(used) > 0 {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Numbers use its hours for returning callers (" + strings.Join(used, ", ") + "). Change them first."})
+	}
 	h.DB.Delete(&condition)
 	h.reloadXML()
 	c.Status(http.StatusNoContent)
@@ -1560,6 +1563,12 @@ func (h *Handler) checkNumberDestination(c *fiber.Ctx, number *models.Destinatio
 		return err
 	}
 	if err := models.CleanCallerRules(h.DB, tenantID, number.CallerRules); err != nil {
+		return err
+	}
+	if number.DestinationType == models.DestFaxBox {
+		number.ReturnHours = 0
+	}
+	if err := number.CheckReturning(h.DB, tenantID); err != nil {
 		return err
 	}
 	// Fax detection: off for a number that already goes to a fax box.

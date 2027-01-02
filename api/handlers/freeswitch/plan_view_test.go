@@ -43,7 +43,8 @@ func TestDialPlanPage(t *testing.T) {
 		t.Errorf("a deleted group's name: %q", l)
 	}
 	h.DB.Create(&models.CallBlock{TenantID: id, Number: "+15550000000", MatchType: "exact", Direction: models.BlockInbound, Action: "busy", Enabled: true})
-	h.DB.Create(&models.Destination{TenantID: id, DestinationNumber: "+15551234567", Enabled: true, DestinationType: models.DestRingGroup, DestinationTarget: "6000"})
+	h.DB.Create(&models.Destination{TenantID: id, DestinationNumber: "+15551234567", Enabled: true, DestinationType: models.DestRingGroup, DestinationTarget: "6000",
+		ReturningCallers: models.ReturningCallers{ReturnHours: 24, ReturnRingSec: 15}})
 	h.DB.Create(&models.Destination{TenantID: 2, DestinationNumber: "+15557654321", Enabled: true, DestinationType: models.DestRingGroup, DestinationTarget: "6999"})
 	h.DB.Create(&models.Extension{TenantID: id, Extension: "1002", Domain: "a.test", Password: "very-secret", Enabled: true, TollAllow: "none"})
 	h.DB.Create(&models.Extension{TenantID: id, Extension: "1003", Domain: "a.test", Password: "x", Enabled: true, UserContext: "b.test"})
