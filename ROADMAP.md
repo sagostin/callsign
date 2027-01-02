@@ -33,6 +33,7 @@ The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked ma
 ## Next candidates
 
 - **Multi-server** ([design](docs/MULTI_SERVER_DESIGN.md)): a standby server ([guide](docs/guides/STANDBY.md)) and tenants spread over several working servers ([guide](docs/guides/SHARED_LOAD.md)) are built, a tenant can be moved from one to another, servers pass calls on to each other, keep copies of each other's files, and the shared database can have a copy that takes over. System admins are told by email when one is in trouble. Next is takeover without an admin.
+- **Gaps against commercial systems** ([comparison](docs/PRODUCT_COMPARISON.md) §5): a ranked list of candidates, not yet scheduled.
 
 Before any of these, a trial with a real carrier and real phones: [docs/TRIAL_CHECKLIST.md](docs/TRIAL_CHECKLIST.md).
 

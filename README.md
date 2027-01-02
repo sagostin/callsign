@@ -85,6 +85,7 @@ Access:
 - **[Screenshot Tour](docs/SCREENSHOTS.md)** - Every portal and feature, screen by screen
 - **[ROADMAP](ROADMAP.md)** - What is built, deferred and next
 - **[Feature matrix](docs/FEATURE_PARITY_PLAN.md)** - Every feature's status, and the order of work
+- **[Product comparison](docs/PRODUCT_COMPARISON.md)** - CallSign next to two commercial phone systems, and what to build next
 - **[Architecture](docs/ARCHITECTURE.md)** - System design and technical details
 - **[Frontend Guide](docs/FRONTEND.md)** - UI development patterns
 - **[API Reference](docs/API_REFERENCE.md)** - REST API documentation
