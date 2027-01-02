@@ -46,11 +46,11 @@
       <label class="form-check">
         <input v-model="form.register" type="checkbox">
         <span class="form-check-text">
-          <span class="form-check-title">Sign in to the carrier</span>
-          <span class="form-check-desc">For carriers that give you a username and password. Leave off if they know you by your address.</span>
+          <span class="form-check-title">Register with the carrier</span>
+          <span class="form-check-desc">For carriers that send calls to wherever you last signed in. Leave off if they send calls to your address.</span>
         </span>
       </label>
-      <template v-if="form.register">
+      <template v-if="form.register || form.has_login">
         <FormField label="Username" for="tr-user">
           <input id="tr-user" v-model="form.username" type="text" class="input-field" autocomplete="off" spellcheck="false">
         </FormField>
@@ -60,13 +60,18 @@
         <FormField label="Realm" for="tr-realm" optional hint="Only if the carrier gave you one.">
           <input id="tr-realm" v-model="form.realm" type="text" class="input-field" spellcheck="false">
         </FormField>
-        <FormField v-if="servers.length" label="Signs in from" for="tr-server" full
+        <FormField v-if="servers.length && form.register" label="Signs in from" for="tr-server" full
           hint="Tenants on every server can use the trunk; their calls go through this one. While it's down, the trunk doesn't work for any of them.">
           <select id="tr-server" v-model="form.server" class="input-field">
             <option v-for="s in servers" :key="s.name" :value="s.name">{{ s.name }}{{ s.state === 'working' ? '' : ' (not running)' }}</option>
           </select>
         </FormField>
       </template>
+      <button v-else type="button" class="add-login" @click="form.has_login = true">Use a username and password for calls out</button>
+    </FormSection>
+
+    <FormSection title="SIP headers" description="Sent with every call out on this trunk, for a carrier that asks for a token or an account number in one. Values are hidden once saved.">
+      <SipHeaders id="tr-sh" v-model="form.sip_headers" :error="errors.sip_headers" />
     </FormSection>
 
     <FormSection title="Caller ID">
@@ -120,6 +125,8 @@ import FormSection from '@/components/forms/FormSection.vue'
 import FormField from '@/components/forms/FormField.vue'
 import { useServers } from '@/composables/useServers'
 import { useUnsavedChanges, useFormErrors, useRefusals } from '@/composables/useForm'
+import SipHeaders from '@/components/forms/SipHeaders.vue'
+import { loadHeaders, sendHeaders } from '@/utils/sipHeaders'
 import { splitAddress, joinAddress, portError } from '@/utils/trunkAddress'
 
 const toast = inject('toast')
@@ -143,6 +150,8 @@ const form = ref({
   port: '',
   profile_name: 'external',
   register: false,
+  has_login: false, // shows the username and password without registering
+  sip_headers: [],
   username: '',
   password: '',
   realm: '',
@@ -173,6 +182,7 @@ const { errors, count: errorCount, validate } = useFormErrors(() => {
     hostname: !f.hostname.trim() ? "Enter the carrier's address" : '',
     port: portError(f.hostname, f.port),
     inbound_from: refusal('inbound_from'),
+    sip_headers: refusal('sip_headers'),
   }
 })
 
@@ -190,6 +200,7 @@ const save = async () => {
     username: f.username,
     password: f.password,
     realm: f.realm,
+    sip_headers: sendHeaders(f.sip_headers),
     ...(f.server && { server: f.server }),
     caller_id_in_from: callerIdInFrom.value,
     outbound_only: !f.calls_in,
@@ -204,7 +215,7 @@ const save = async () => {
     router.push('/system/trunks')
   } catch (e) {
     const message = e.message || "Couldn't save the trunk"
-    const field = /has that name/.test(message) ? 'name' : /^Other addresses/.test(message) ? 'inbound_from' : ''
+    const field = /has that name/.test(message) ? 'name' : /^Other addresses/.test(message) ? 'inbound_from' : /SIP header/.test(message) ? 'sip_headers' : ''
     if (field) {
       refuse(field, message)
       validate()
@@ -241,6 +252,8 @@ const loadTrunk = async () => {
       port: a.port,
       profile_name: g.profile_name || 'external',
       register: !!g.register,
+      has_login: !!g.username,
+      sip_headers: loadHeaders(g.sip_headers),
       username: g.username || '',
       password: '',
       realm: g.realm || '',
@@ -282,5 +295,6 @@ onMounted(async () => {
 
 <style scoped>
 .not-in { color: #b45309; }
+.add-login { background: none; border: none; padding: 0; color: var(--primary-color); font-size: 13px; font-weight: 500; cursor: pointer; justify-self: start; }
 .note { margin: 0; font-size: var(--text-sm); color: var(--text-muted); line-height: 1.45; }
 </style>

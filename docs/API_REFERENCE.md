@@ -233,7 +233,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | CRUD | `/api/number-lists[/:id]` | Lists of numbers that routing rules match (tenant admins). Send `numbers` as text, or `source_url` with `every_minutes`. The provider's are at `/api/system/number-lists` |
 | GET | `/api/number-lists/:id/numbers` | The first 100 numbers on a list; with `q`, whether a number is on it and by which line |
 | POST | `/api/number-lists/:id/refresh` | Fetch the list now; `accept` takes one that lost more than half its numbers |
-| CRUD | `/api/trunks[/:id]` | Trunks a tenant adds itself (tenant admins), once the provider sets `own_trunks` with `PUT /api/system/tenants/:id/routing`. The list has each trunk's state, how many are allowed (`limit`) and the address carriers send calls to (`send_to`). Passwords are never returned |
+| CRUD | `/api/trunks[/:id]` | Trunks a tenant adds itself (tenant admins), once the provider sets `own_trunks` with `PUT /api/system/tenants/:id/routing`. The list has each trunk's state, how many are allowed (`limit`) and the address carriers send calls to (`send_to`). `sip_headers`, a list of `{name, value}`, goes on calls out; a header sent without a value keeps the saved one. Passwords and headers' values are never returned |
 | GET | `/api/routing-rules` | The tenant's rules for calls out, in order (tenant admins) |
 | POST/PUT/DELETE | `/api/routing-rules[/:id]` | Add, change or delete one |
 | PUT | `/api/routing-rules/:id/enabled` | Turn one on or off |
@@ -469,7 +469,7 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 
 | Method | Path | Description |
 |---|---|---|
-| CRUD | `/api/system/gateways[/:id]` | SIP trunk/gateway management |
+| CRUD | `/api/system/gateways[/:id]` | SIP trunk/gateway management. `sip_headers` works as on `/api/trunks` |
 | GET | `/api/system/gateways/status` | Live gateway status. With several servers, `server` is the one a trunk is on, when it is on just one |
 | POST | `/api/system/gateways/:id/restart` | Take a trunk down and load it again from its settings |
 | GET/POST/PUT/DELETE | `/api/system/outbound-routes[/:id]` | The system's routes for outside calls |

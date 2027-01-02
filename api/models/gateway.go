@@ -63,6 +63,11 @@ type Gateway struct {
 	// Caller ID
 	CallerIDInFrom bool `json:"caller_id_in_from" gorm:"default:false"`
 
+	// SIPHeaders go on every call out (sip_headers.go). Headers is what the
+	// API takes and shows of them: the values only on the way in.
+	SIPHeaders []SIPHeader `json:"-" gorm:"serializer:json;type:text"`
+	Headers    []SIPHeader `json:"sip_headers" gorm:"-"`
+
 	// Codec preferences
 	CodecPrefs string `json:"codec_prefs"`
 

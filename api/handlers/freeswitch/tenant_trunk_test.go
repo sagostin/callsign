@@ -24,7 +24,8 @@ func TestCallsByTenantTrunk(t *testing.T) {
 	h.DB.Create(&models.Gateway{GatewayName: "ours", ProfileName: "external", TenantID: &tenant.ID, ByTenant: true, Enabled: true, Proxy: "8.8.1.1",
 		Transport: "tcp", Context: "b.test", Extension: "1001", InboundFrom: "203.0.113.0/28"})
 	h.DB.Create(&models.Gateway{GatewayName: "theirs", ProfileName: "external", TenantID: &other, ByTenant: true, Enabled: true, Proxy: "8.8.2.2"})
-	h.DB.Create(&models.Gateway{GatewayName: "house", ProfileName: "external", Enabled: true, Proxy: "8.8.3.3", Context: "public"})
+	h.DB.Create(&models.Gateway{GatewayName: "house", ProfileName: "external", Enabled: true, Proxy: "8.8.3.3", Context: "public",
+		SIPHeaders: []models.SIPHeader{{Name: "X-Token", Value: `a&"b`}}})
 	h.Trunks = trunks.New(h.DB, nil, h.Cache.Flush)
 	if err := h.Trunks.Sync(); err != nil {
 		t.Fatal(err)
@@ -67,11 +68,18 @@ func TestCallsByTenantTrunk(t *testing.T) {
 	}
 
 	xml := h.handleDirectoryGateways(&XMLCurlRequest{Profile: "external"})
-	for want, n := range map[string]int{`name="ours"`: 1, `name="theirs"`: 0, `name="house"`: 1, `name="register-transport" value="tcp"`: 1, `value="b.test"`: 0, `value="auto_to_user"`: 1} {
+	for want, n := range map[string]int{`name="ours"`: 1, `name="theirs"`: 0, `name="house"`: 1, `name="register-transport" value="tcp"`: 1, `value="b.test"`: 0,
+		`<variable name="sip_h_X-Token" value="a&amp;&#34;b" direction="outbound"/>`: 1, `<variables>`: 1, `value="auto_to_user"`: 1} {
 		if got := strings.Count(xml, want); got != n {
 			t.Errorf("gateways: %d of %s, want %d in\n%s", got, want, n, xml)
 		}
 	}
+	// A trunk with a username answers challenges for its host's realm.
+	h.DB.Model(&models.Gateway{}).Where("gateway_name = ?", "house").Updates(map[string]any{"username": "acct", "proxy": "sip.carrier.example:5080"})
+	if xml := h.handleDirectoryGateways(&XMLCurlRequest{Profile: "external"}); !strings.Contains(xml, `name="realm" value="sip.carrier.example"`) || strings.Count(xml, `name="gw-auth-acl" value="providers"`) != 1 {
+		t.Errorf("no realm or list:\n%s", xml)
+	}
+	h.DB.Model(&models.Gateway{}).Where("gateway_name = ?", "house").Updates(map[string]any{"username": "", "proxy": "8.8.3.3"})
 	// A provider's trunk that signs in is called at its username too.
 	h.DB.Model(&models.Gateway{}).Where("gateway_name = ?", "house").UpdateColumn("register", true)
 	if xml := h.handleDirectoryGateways(&XMLCurlRequest{Profile: "external"}); strings.Count(xml, `value="auto_to_user"`) != 2 {

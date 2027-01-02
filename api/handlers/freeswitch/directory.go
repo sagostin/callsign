@@ -3,10 +3,12 @@ package freeswitch
 import (
 	"callsign/models"
 	"callsign/services/esl/route"
+	"callsign/services/trunks"
 	"callsign/services/xmlcache"
 	"crypto/md5"
 	"encoding/xml"
 	"fmt"
+	"net"
 	"slices"
 	"strings"
 
@@ -759,6 +761,17 @@ func (h *FSHandler) handleDirectoryGateways(req *XMLCurlRequest) string {
 			b.WriteString(fmt.Sprintf(`            <param name="auth-username" value="%s"/>`, xmlEscape(gw.AuthUsername)))
 			b.WriteString("\n")
 		}
+		if gw.Realm == "" && gw.Username != "" {
+			// The switch answers a carrier's challenge only for the realm it
+			// expects, by default the whole proxy. No realm has a port in it.
+			gw.Realm = trunks.Host(gw.Proxy)
+		}
+		if gw.Username != "" && !gw.OutboundOnly && !onThisServer(trunks.Host(gw.Proxy)) {
+			// It also answers only the trunk's own address, and mistakes that
+			// when the proxy has a port or stands for several. The list calls
+			// come in by has them all.
+			b.WriteString(`            <param name="gw-auth-acl" value="` + trunks.ProvidersACL + `"/>` + "\n")
+		}
 		if gw.Realm != "" {
 			b.WriteString(fmt.Sprintf(`            <param name="realm" value="%s"/>`, xmlEscape(gw.Realm)))
 			b.WriteString("\n")
@@ -813,6 +826,13 @@ func (h *FSHandler) handleDirectoryGateways(req *XMLCurlRequest) string {
 			b.WriteString(`            <param name="caller-id-in-from" value="true"/>`)
 			b.WriteString("\n")
 		}
+		if len(gw.SIPHeaders) > 0 {
+			b.WriteString("            <variables>\n")
+			for _, sh := range gw.SIPHeaders {
+				fmt.Fprintf(&b, "              <variable name=\"sip_h_%s\" value=\"%s\" direction=\"outbound\"/>\n", xmlEscape(sh.Name), xmlEscape(sh.Value))
+			}
+			b.WriteString("            </variables>\n")
+		}
 
 		b.WriteString(`          </gateway>`)
 		b.WriteString("\n")
@@ -834,6 +854,13 @@ func (h *FSHandler) handleDirectoryGateways(req *XMLCurlRequest) string {
 	}).Debug("Gateway directory response generated")
 
 	return h.withTenantDomains(b.String(), domain)
+}
+
+// onThisServer reports a trunk to a program next to the switch. The list of
+// trunks' addresses never has those.
+func onThisServer(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || ip != nil && ip.IsLoopback()
 }
 
 // withTenantDomains adds every enabled tenant's domain to a purpose=gateways
