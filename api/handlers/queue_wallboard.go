@@ -26,12 +26,18 @@ type wallboardAgent struct {
 }
 
 type wallboardQueue struct {
-	ID          uint                          `json:"id"`
-	Name        string                        `json:"name"`
-	Extension   string                        `json:"extension"`
-	AvgWaitTime int                           `json:"avg_wait_time"` // seconds, of the last hour's calls
-	Waiting     []queuecallback.WaitingCaller `json:"waiting"`
-	Agents      []wallboardAgent              `json:"agents"`
+	ID          uint   `json:"id"`
+	Name        string `json:"name"`
+	Extension   string `json:"extension"`
+	AvgWaitTime int    `json:"avg_wait_time"` // seconds, of the last hour's calls
+	// Today is how many calls that ended today were answered within
+	// AnswerWithin seconds. Under AlertShare percent, admins are told.
+	Today        models.QueueShare             `json:"today"`
+	AnswerWithin int                           `json:"answer_within"`
+	AlertShare   int                           `json:"alert_share"`
+	AlertWait    int                           `json:"alert_wait"`
+	Waiting      []queuecallback.WaitingCaller `json:"waiting"`
+	Agents       []wallboardAgent              `json:"agents"`
 }
 
 type wallboardCallback struct {
@@ -84,10 +90,15 @@ func (h *Handler) GetQueueWallboard(c *fiber.Ctx) error {
 		inUse, err = queuecallback.PhonesInUse(h.ESLManager)
 		live = err == nil
 	}
+	shares, err := models.QueueShares(h.DB, tenantID, models.DayStart(h.DB, tenantID, now))
+	if err != nil {
+		return fail(err)
+	}
 	board := make([]wallboardQueue, len(queues))
 	states := make([]map[string]queuecallback.LiveAgent, len(queues))
 	for i, q := range queues {
 		board[i] = wallboardQueue{ID: q.ID, Name: q.Name, Extension: q.Extension,
+			Today: shares[q.ID], AnswerWithin: q.AnswerWithin, AlertShare: q.AlertShare, AlertWait: q.AlertWait,
 			Waiting: []queuecallback.WaitingCaller{}, Agents: []wallboardAgent{},
 			AvgWaitTime: int(models.EstimatedQueueWait(h.DB, tenantID, q.Name, tenant.Domain, now).Seconds())}
 		if !live || !models.ValidQueueName(q.Name) {

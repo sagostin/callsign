@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"callsign/models"
+	"callsign/services/trunks"
 )
 
 func TestTenantTrunks(t *testing.T) {
@@ -195,7 +196,7 @@ func TestTrunkState(t *testing.T) {
 		"State   \tTRYING\nStatus  \tDOWN\n":           "connecting",
 		"Invalid Gateway!\n":                           "unknown",
 	} {
-		if got := trunkState(out); got != want {
+		if got := trunks.State(out); got != want {
 			t.Errorf("%q: %s", out, got)
 		}
 	}
@@ -217,7 +218,7 @@ func TestGatewayStatus(t *testing.T) {
 		{true, false, "", "unknown"},
 		{false, true, reged, "off"},
 	} {
-		if got := gatewayStatus(&models.Gateway{Enabled: c.enabled, Register: c.register}, c.out); got != c.want {
+		if got := trunks.Status(&models.Gateway{Enabled: c.enabled, Register: c.register}, c.out); got != c.want {
 			t.Errorf("enabled %v, register %v, %q: %s, want %s", c.enabled, c.register, c.out, got, c.want)
 		}
 	}

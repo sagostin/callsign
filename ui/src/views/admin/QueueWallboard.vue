@@ -37,6 +37,10 @@
           <span class="stat-value">{{ board.live ? `${readyCount}/${signedInCount}` : '–' }}</span>
           <span class="stat-label">Agents ready</span>
         </div>
+        <div class="stat-card total" :class="{ warn: queues.some(short) }">
+          <span class="stat-value">{{ share(today) }}</span>
+          <span class="stat-label">In time today</span>
+        </div>
         <div class="stat-card total">
           <span class="stat-value">{{ openCallbacks.length }}</span>
           <span class="stat-label">Callbacks to make</span>
@@ -53,6 +57,7 @@
           <h3>{{ q.name }}</h3>
           <span class="ext">Ext. {{ q.extension }}</span>
           <span class="spacer"></span>
+          <span class="text-sm" :class="short(q) ? 'warn' : 'text-muted'">Answered within {{ q.answer_within }} s today: {{ share(q.today) }}<template v-if="q.today.calls"> of {{ q.today.calls }}</template></span>
           <span class="text-muted text-sm">Average wait, last hour: {{ q.avg_wait_time ? clock(q.avg_wait_time) : '–' }}</span>
         </header>
         <div class="columns">
@@ -228,6 +233,10 @@ const age = computed(() => Math.max(0, Math.floor((now.value - fetchedAt.value) 
 const waitingCount = computed(() => queues.value.reduce((n, q) => n + q.waiting.length, 0))
 const longestWait = computed(() => waitingCount.value
   ? Math.max(...queues.value.flatMap(q => q.waiting.map(w => w.waited))) + age.value : 0)
+// Calls answered within each queue's own time.
+const today = computed(() => queues.value.reduce((sum, q) => ({ calls: sum.calls + q.today.calls, within: sum.within + q.today.within }), { calls: 0, within: 0 }))
+const share = ({ calls, within }) => calls ? `${Math.floor(within * 100 / calls)}%` : '–'
+const short = q => q.alert_share > 0 && q.today.calls >= 5 && q.today.within * 100 < q.alert_share * q.today.calls
 // Someone in several queues is one agent.
 const agentsBy = test => new Set(queues.value.flatMap(q => q.agents.filter(test).map(a => a.extension))).size
 const readyCount = computed(() => agentsBy(a => a.state === 'ready'))
@@ -338,7 +347,7 @@ const toggleFullscreen = () => (fullscreen.value ? document.exitFullscreen() : p
 .total.warn .stat-value { color: var(--status-warn); }
 
 .card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); margin-bottom: var(--spacing-lg); overflow: hidden; }
-.card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--spacing-sm); padding: var(--spacing-3) var(--spacing-lg); border-bottom: 1px solid var(--border-color); }
+.card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--spacing-sm) var(--spacing-md); padding: var(--spacing-3) var(--spacing-lg); border-bottom: 1px solid var(--border-color); }
 .card-head h3 { margin: 0; font-size: var(--text-base); color: var(--text-primary); }
 .ext { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); }
 .spacer { flex: 1; }

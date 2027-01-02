@@ -43,6 +43,21 @@ func (m *Manager) startOutsideLegs() {
 	}()
 }
 
+// startTrunkLegs tells OnTrunkLeg how each call out on a trunk went, emergency
+// calls too.
+func (m *Manager) startTrunkLegs() {
+	for _, name := range []string{"CHANNEL_ANSWER", "CHANNEL_HANGUP_COMPLETE"} {
+		m.Processor.On(name, func(ev *eventsocket.Event, _ *CallSession) {
+			trunk := ev.Get("Variable_sip_gateway_name")
+			if m.OnTrunkLeg == nil || trunk == "" || ev.Get("Call-Direction") == "inbound" {
+				return
+			}
+			answered := name == "CHANNEL_ANSWER" || ev.Get("Variable_answer_epoch") != "" && ev.Get("Variable_answer_epoch") != "0"
+			m.OnTrunkLeg(trunk, ev.Get("Caller-Destination-Number"), answered, ev.Get("Hangup-Cause"), ev.Get("Variable_sip_term_status"))
+		})
+	}
+}
+
 func outsideLegOf(name string, ev *eventsocket.Event) (leg OutsideLeg, ok bool) {
 	// The library spells header names this way, whatever the switch sends.
 	// A caller's leg can be given the mark of the one it's joined to.

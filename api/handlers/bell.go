@@ -3,6 +3,7 @@ package handlers
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -28,7 +29,7 @@ const (
 
 type bellAlert struct {
 	ID      string    `json:"id"`
-	Kind    string    `json:"kind"` // emergency, fax, voicemail, limit, server, backup
+	Kind    string    `json:"kind"` // emergency, fax, voicemail, limit, server, backup, queue, trunk, attack
 	Title   string    `json:"title"`
 	Message string    `json:"message"`
 	At      time.Time `json:"at"`
@@ -45,6 +46,20 @@ func joinText(parts ...string) string {
 		}
 	}
 	return strings.Join(out, " · ")
+}
+
+// alertAreas are the areas of a tenant's alerts that last.
+var alertAreas = map[string][]models.AdminArea{
+	models.AlertQueueWait:  {models.AreaInbound, models.AreaLive},
+	models.AlertQueueShare: {models.AreaInbound, models.AreaLive},
+	models.AlertTrunk:      {models.AreaOutbound},
+	models.AlertGuessing:   {models.AreaExtensions},
+}
+
+// lasting is an alert that is shown until it's over.
+func lasting(a models.Alert) bellAlert {
+	kind, _, _ := strings.Cut(a.Kind, "_")
+	return bellAlert{ID: fmt.Sprintf("alert-%d", a.ID), Kind: kind, At: *a.RaisedAt, Title: a.Title, Message: a.Text, Link: a.Link}
 }
 
 // tenantBell is a tenant's alerts since from, of the areas can names.
@@ -80,6 +95,15 @@ func tenantBell(db *gorm.DB, tenantID uint, from time.Time, can func(models.Admi
 				Link: "/admin/voicemail-manager?tab=oncall"})
 		}
 	}
+	open, err := models.OpenAlerts(db, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range open {
+		if slices.ContainsFunc(alertAreas[a.Kind], can) {
+			out = append(out, lasting(a))
+		}
+	}
 	if can(models.AreaOutbound) {
 		var hits []models.CallLimitHit
 		if err := db.Where("tenant_id = ? AND at > ? AND cleared_at IS NULL", tenantID, from).Order("at DESC").Limit(bellMax).Find(&hits).Error; err != nil {
@@ -107,8 +131,8 @@ func tenantBell(db *gorm.DB, tenantID uint, from time.Time, can func(models.Admi
 	return out, nil
 }
 
-// systemBell is what system admins should know of: trouble with the servers
-// for as long as it lasts, and backups that failed since from.
+// systemBell is what system admins should know of: trouble with the servers,
+// trunks and attacks for as long as it lasts, and backups that failed since from.
 func systemBell(db *gorm.DB, from, now time.Time) (out []bellAlert, err error) {
 	var trouble []models.ServerAlert
 	if err := db.Where("since <= ?", now.Add(-servers.AlertAfter)).Find(&trouble).Error; err != nil {
@@ -117,6 +141,13 @@ func systemBell(db *gorm.DB, from, now time.Time) (out []bellAlert, err error) {
 	for _, a := range trouble {
 		out = append(out, bellAlert{ID: fmt.Sprintf("server-%s-%d", a.Name, a.Since.Unix()), Kind: "server",
 			At: a.Since.Add(servers.AlertAfter), Title: "Trouble with the servers", Message: a.Text, Link: "/system/infrastructure"})
+	}
+	open, err := models.OpenAlerts(db, 0)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range open {
+		out = append(out, lasting(a))
 	}
 	// Limits of the provider's that a tenant reached.
 	var hits []models.CallLimitHit

@@ -7,6 +7,7 @@ import (
 	"callsign/handlers/freeswitch"
 	"callsign/models"
 	"callsign/router"
+	"callsign/services/alerts"
 	"callsign/services/apikeys"
 	"callsign/services/audio"
 	"callsign/services/backup"
@@ -615,11 +616,11 @@ func main() {
 	}()
 
 	// System admins are told when a server or a copy is in trouble.
-	alerts := &servers.Alerts{DB: db, Set: cfg.Databases, URL: cfg.PublicURL, Send: systemEmail(emailService)}
+	serverAlerts := &servers.Alerts{DB: db, Set: cfg.Databases, URL: cfg.PublicURL, Send: systemEmail(emailService)}
 	go func() {
 		for range time.Tick(time.Minute) {
 			if member.Leading() {
-				alerts.Check(context.Background())
+				serverAlerts.Check(context.Background())
 			}
 		}
 	}()
@@ -651,6 +652,13 @@ func main() {
 		}}
 	eslManager.OnOutsideLeg = guard.Leg
 
+	// Admins are told of long waits in queues, trunks that stop working and
+	// addresses banned for attacks.
+	watch := &alerts.Watcher{DB: db, API: eslManager.API, Leading: member.Leading, Email: sos.SendEmail, System: systemEmail(emailService), URL: cfg.PublicURL,
+		Admins:  func() ([]string, error) { return servers.AdminEmails(db) },
+		Problem: func(id uint) string { problem, _ := r.Handler.Trunks.Problem(id); return problem }}
+	eslManager.OnTrunkLeg = watch.Leg
+
 	// Email to fax: fax boxes' mailboxes are checked every minute.
 	stopMail := make(chan struct{})
 	go (&emailfax.Poller{DB: db, Mailer: emailService, Render: render.New()}).Run(stopMail)
@@ -666,6 +674,7 @@ func main() {
 	go r.Handler.EndStatuses(stopMail)
 	go broadcast.New(db, eslManager).Run(stopMail)
 	go guard.Run(stopMail)
+	go watch.Run(stopMail)
 	// People on call are told about new voice messages.
 	go (&oncall.Worker{DB: db, Dialer: eslManager, SendEmail: sos.SendEmail, Lamp: eslManager.SendMWI,
 		SendText: func(tenantID uint, from, to, body string) error {

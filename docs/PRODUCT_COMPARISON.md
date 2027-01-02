@@ -40,14 +40,14 @@ What each one teaches:
 
 ## 2. Summary
 
-Of 168 items the four products list between them, CallSign has 66 working, 38 partly and 1 as a page only. It lacks 61, and 2 aren't its job.
+Of 168 items the four products list between them, CallSign has 68 working, 36 partly and 1 as a page only. It lacks 61, and 2 aren't its job.
 
 | Area | ✅ | 🟡 | 🔲 | ❌ |
 |---|---|---|---|---|
 | Calls | 19 | 6 |  | 8 |
 | Routing and menus | 8 | 3 |  | 2 |
 | Voicemail and fax | 6 | 2 |  |  |
-| Call center | 6 | 3 |  | 6 |
+| Call center | 7 | 2 |  | 6 |
 | Outbound campaigns | 1 | 1 |  | 5 |
 | Messaging | 4 | 1 | 1 | 10 |
 | Apps, meetings and contacts | 7 | 4 |  | 9 |
@@ -55,12 +55,12 @@ Of 168 items the four products list between them, CallSign has 66 working, 38 pa
 | Integrations | 1 | 4 |  | 5 |
 | Reports | 1 | 2 |  | 4 |
 | Security | 5 | 3 |  | 1 |
-| Running the system | 5 | 6 |  | 4 |
-| **All** | **66** | **38** | **1** | **61** |
+| Running the system | 6 | 5 |  | 4 |
+| **All** | **68** | **36** | **1** | **61** |
 
 - **The core phone system holds up well.** Most gaps in basic calling are small: returning a call to the person who made it, ringing back when a busy colleague is free, moving a call between your own devices.
 - **The biggest gaps are around the calls:** ready-made CRM and Microsoft 365 links, chat between colleagues, WhatsApp and web chat, video, native mobile apps.
-- **Call centers hold up well.** Missing are skills, caller surveys, and alerts when waits get too long.
+- **Call centers hold up well.** Missing are skills and caller surveys.
 - **AI is ahead in some places and behind in others.** Transcripts, summaries and live captions work with a choice of providers. There is no AI that answers calls, and no way to ask questions across calls. Three of the four now sell an AI receptionist.
 - **Much of CallSign hasn't met real phones or carriers yet.** The others have years of use. The [trial checklist](TRIAL_CHECKLIST.md) matters more than any feature below.
 
@@ -147,7 +147,7 @@ Of 168 items the four products list between them, CallSign has 66 working, 38 pa
 | Queue panel for agents | E | | • | | 🟡 | The operator panel and wallboard are for admins. Agents sign in and out from the portal or a code |
 | Live wallboard | E | • | | + | ✅ | Callers, agents, longest wait, callbacks |
 | Public link for a wall screen | U | | | | ❌ | |
-| Service level (SLA) and alerts | E | | | | 🟡 | "Answered within" is in the queue report. Not on the wallboard, and no alerts |
+| Service level (SLA) and alerts | E | | | | ✅ | Each queue has a time to answer in. Today's share is on the wallboard, with alerts for a low share and long waits |
 | Caller survey after the call | E | • | | | ❌ | |
 | Time after a call, missed-call delays | | • | | | ✅ | |
 | Queue and agent reports | E | B | | + | ✅ | Calls an agent let ring aren't counted for each agent |
@@ -287,7 +287,7 @@ Of 168 items the four products list between them, CallSign has 66 working, 38 pa
 | Takeover without an admin | + | — | | — | ❌ | Next step in [multi-server](MULTI_SERVER_DESIGN.md) |
 | Manage many customers in one place | S | | | | ✅ | Tenants |
 | Share trunks between customers | S | — | | — | ✅ | |
-| Alerts about system events | S | | | | 🟡 | Server trouble, storage and emergency calls. Not trunks going down or attacks |
+| Alerts about system events | S | | | | ✅ | Servers, storage, trunks, attacks, call limits and emergency calls |
 | Monitoring by SNMP or similar | S | — | | — | ❌ | |
 | Own domain with automatic certificate | • | | | | ✅ | For each tenant |
 | Remote access without opening ports | S | — | — | — | — | For boxes in an office. CallSign runs on a public server |
@@ -320,7 +320,7 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 | 1 | [Company contacts](#company-contacts), with import, and on desk phones. **Done** | M | Yeastar, Ringover, UniFi Talk |
 | 2 | [Import extensions](#import-extensions) from a file. **Done** | S | Yeastar, Ringover |
 | 3 | [Toll-fraud guard](#toll-fraud-guard). **Done** | M | Yeastar |
-| 4 | [Alerts](#alerts-for-queues-trunks-and-attacks) for queues, trunks and attacks | S | Yeastar, RingCentral |
+| 4 | [Alerts](#alerts-for-queues-trunks-and-attacks) for queues, trunks and attacks. **Done** | S | Yeastar, RingCentral |
 | 5 | [Notes, tags and results](#notes-tags-and-results-on-calls) on calls | M | Yeastar, Ringover |
 | 6 | [Returning callers reach the right person](#returning-callers-reach-the-right-person) | M | Yeastar, Ringover |
 | 7 | [Missed-call texts and ready-made replies](#missed-call-texts-and-ready-made-replies) | S | Yeastar, RingCentral |
@@ -379,6 +379,8 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 - **Done when:** a scripted burst of international calls is stopped and reported within a minute, and 911 still goes out.
 
 #### Alerts for queues, trunks and attacks
+
+**Built 2027-01-02.** Bans are told of once, until a day goes by without any: a server on the internet gets too many for an email each.
 
 - **People get:** word of a problem before customers ring about it.
 - **Already here:** emails for server trouble and storage, the bell, a live wallboard, and "answered within" in the queue report.
@@ -468,7 +470,7 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 ### 5.5 Suggested order
 
 1. **Import extensions and company contacts.** Done. They make a trial customer's move possible.
-2. **Toll-fraud guard (done) and alerts.** They should be in place before real customers' calls run through it.
+2. **Toll-fraud guard and alerts (done).** They should be in place before real customers' calls run through it.
 3. **Notes and results, returning callers, missed-call texts.** These are what people will notice day to day.
 4. **A design for the AI receptionist,** started alongside, since it takes the longest to get right.
 

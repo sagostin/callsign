@@ -33,6 +33,9 @@ type Manager struct {
 	// OnOutsideLeg is told of each leg to a carrier as it starts, is
 	// answered and ends (see outsidelegs.go). It is called in order.
 	OnOutsideLeg func(OutsideLeg)
+	// OnTrunkLeg is told how each call out on a trunk went: answered, or
+	// ended with a cause and the carrier's SIP answer. It must not block.
+	OnTrunkLeg func(trunk, number string, answered bool, cause, sip string)
 
 	// liveMedia is whether FreeSWITCH has mod_ws_bridge loaded, checked on
 	// each ESL connect (live transcription needs it).

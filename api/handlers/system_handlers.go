@@ -9,6 +9,7 @@ import (
 	"callsign/services/messaging"
 	"callsign/services/moving"
 	"callsign/services/security"
+	"callsign/services/trunks"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -881,8 +882,14 @@ func (h *Handler) CreateGateway(c *fiber.Ctx) error {
 	return c.Status(http.StatusCreated).JSON(gateway)
 }
 
-// checkInboundFrom checks the addresses a trunk's carrier calls from.
+// checkInboundFrom checks the addresses a trunk's carrier calls from, and the
+// time between checks that it answers.
 func checkInboundFrom(g *models.Gateway) error {
+	if g.Ping != "" {
+		if n, err := strconv.Atoi(g.Ping); err != nil || n < 5 || n > 3600 {
+			return errors.New("ping must be 5 to 3600 seconds, or empty")
+		}
+	}
 	g.InboundFrom = strings.TrimSpace(g.InboundFrom)
 	if _, err := models.ParseTrunkAddresses(g.InboundFrom); err != nil {
 		return fmt.Errorf("Other addresses: %w. Wider ranges go under Access Control, on the providers list", err)
@@ -1086,13 +1093,13 @@ func (h *Handler) GetGatewayStatus(c *fiber.Ctx) error {
 		if connected && validSofiaName("trunk", gw.GatewayName) == nil {
 			out, _ = fsAPIFunc(h, "sofia status gateway "+gw.GatewayName)
 		}
-		field := trunkFields(out)
+		field := trunks.Fields(out)
 		state := field["State"]
 		if state == "" {
 			state = "UNKNOWN"
 		}
 		statusMap[gw.GatewayName] = fiber.Map{
-			"status":        gatewayStatus(gw, out),
+			"status":        trunks.Status(gw, out),
 			"state":         state, // the switch's own word for it
 			"status_detail": field["Status"],
 			"enabled":       gw.Enabled,
@@ -1103,22 +1110,6 @@ func (h *Handler) GetGatewayStatus(c *fiber.Ctx) error {
 	}
 	h.statusElsewhere(c, gateways, statusMap)
 	return c.JSON(fiber.Map{"data": statusMap, "esl_connected": connected})
-}
-
-// gatewayStatus puts the switch's answer about a gateway in one word: up,
-// registered, connecting, down, off, not_loaded or unknown.
-func gatewayStatus(gw *models.Gateway, out string) string {
-	if !gw.Enabled {
-		return "off"
-	}
-	if strings.Contains(out, "Invalid Gateway") {
-		return "not_loaded"
-	}
-	status := trunkState(out)
-	if status == "up" && gw.Register {
-		return "down" // it should be registered and isn't
-	}
-	return status
 }
 
 // =====================

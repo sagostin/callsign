@@ -34,6 +34,13 @@
         </select>
       </FormField>
       <label class="form-check">
+        <input v-model="form.ping" type="checkbox" :true-value="every" false-value="">
+        <span class="form-check-text">
+          <span class="form-check-title">Check every {{ every }} seconds that the carrier answers</span>
+          <span class="form-check-desc">You're told within a few minutes when it stops, and calls go to the next trunk at once. Turn it off if the carrier ignores such checks: the trunk would count as down.</span>
+        </span>
+      </label>
+      <label class="form-check">
         <input v-model="form.enabled" type="checkbox">
         <span class="form-check-text">
           <span class="form-check-title">This trunk is on</span>
@@ -139,6 +146,7 @@ const saving = ref(false)
 const saveError = ref('')
 const sipProfiles = ref([])
 const tenants = ref([])
+const every = ref('30') // seconds between checks, when on
 const live = ref({ addresses: [], problem: '' })
 const { servers, loadServers } = useServers()
 
@@ -149,6 +157,7 @@ const form = ref({
   protocol: 'udp',
   port: '',
   profile_name: 'external',
+  ping: '30', // seconds, empty for no checks
   register: false,
   has_login: false, // shows the username and password without registering
   sip_headers: [],
@@ -196,6 +205,7 @@ const save = async () => {
     proxy: joinAddress(f.hostname, f.port),
     transport: f.protocol,
     profile_name: f.profile_name || 'external',
+    ping: f.ping,
     register: f.register,
     username: f.username,
     password: f.password,
@@ -244,6 +254,7 @@ const loadTrunk = async () => {
       return
     }
     const a = splitAddress(g.proxy || '')
+    every.value = g.ping || '30'
     form.value = {
       tenant_id: g.tenant_id || null,
       name: g.gateway_name || '',
@@ -251,6 +262,7 @@ const loadTrunk = async () => {
       protocol: g.transport || 'udp',
       port: a.port,
       profile_name: g.profile_name || 'external',
+      ping: g.ping || '',
       register: !!g.register,
       has_login: !!g.username,
       sip_headers: loadHeaders(g.sip_headers),
