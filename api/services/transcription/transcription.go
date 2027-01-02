@@ -36,10 +36,10 @@ var (
 // beep has nothing to say.
 const minAudioSecs = 1
 
-// DefaultProfile is the system's default speech provider, if one is on.
+// DefaultProfile is the system's default for transcribing, if one is on.
 func DefaultProfile(db *gorm.DB) (*models.SpeechProfile, error) {
 	var p models.SpeechProfile
-	err := db.Where("tenant_id IS NULL AND is_default = ? AND enabled = ?", true, true).First(&p).Error
+	err := db.Where("tenant_id IS NULL AND is_default = ? AND enabled = ? AND transcribes = ?", true, true, true).First(&p).Error
 	if err != nil {
 		return nil, ErrNoProvider
 	}

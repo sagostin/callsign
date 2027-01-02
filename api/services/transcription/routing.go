@@ -40,11 +40,12 @@ func ownOK(db *gorm.DB, tenantID uint) bool {
 	return s.AllowBYOK && s.AllowThirdParty
 }
 
-// SpeechProfileFor is the speech provider for a tenant's audio.
+// SpeechProfileFor is the provider that transcribes a tenant's audio. Which
+// voice speaks is a setting: models.SpokenVoice.
 func SpeechProfileFor(db *gorm.DB, tenantID uint) (*models.SpeechProfile, error) {
 	if ownOK(db, tenantID) {
 		var p models.SpeechProfile
-		if db.Where("tenant_id = ? AND is_default = ? AND enabled = ?", tenantID, true, true).First(&p).Error == nil {
+		if db.Where("tenant_id = ? AND is_default = ? AND enabled = ? AND transcribes = ?", tenantID, true, true, true).First(&p).Error == nil {
 			return &p, nil
 		}
 	}
@@ -59,7 +60,7 @@ func SystemSpeechProfileFor(db *gorm.DB, tenantID uint) (*models.SpeechProfile, 
 		return def, err
 	}
 	var p models.SpeechProfile
-	if db.Where("tenant_id IS NULL AND enabled = ? AND on_prem = ?", true, true).
+	if db.Where("tenant_id IS NULL AND enabled = ? AND on_prem = ? AND transcribes = ?", true, true, true).
 		Order("is_default DESC, id").First(&p).Error != nil {
 		return nil, ErrNoOnPremProvider
 	}

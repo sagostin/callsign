@@ -9,7 +9,8 @@
     </p>
     <p class="byok-text">
       Use your own {{ noun }} account: its API key is stored encrypted, and its use doesn't count against your plan.
-      <template v-if="system">Without one in use, this tenant uses {{ system.name }} ({{ system.destination }}).</template>
+      <template v-if="kind === 'voice'" />
+      <template v-else-if="system">Without one in use, this tenant uses {{ system.name }} ({{ system.destination }}).</template>
       <template v-else>No system {{ noun }} is set up, so summaries and transcripts need one of your own.</template>
     </p>
   </div>
@@ -21,9 +22,9 @@ import { computed } from 'vue'
 const props = defineProps({
   // The list response's byok: { allowed, third_party, system_speech, system_model }.
   byok: { type: Object, default: null },
-  kind: { type: String, default: 'model' }, // speech | model
+  kind: { type: String, default: 'model' }, // speech | voice | model
 })
-const noun = computed(() => (props.kind === 'speech' ? 'speech provider' : 'language model'))
+const noun = computed(() => ({ speech: 'speech provider', voice: 'voice provider' }[props.kind] || 'language model'))
 const system = computed(() => (props.kind === 'speech' ? props.byok?.system_speech : props.byok?.system_model))
 </script>
 

@@ -115,3 +115,116 @@ func TestSpeechProfiles(t *testing.T) {
 		t.Fatal("a tenant profile through the system API")
 	}
 }
+
+// One provider transcribes and another reads aloud, each with its own default.
+func TestSpeechProfileJobs(t *testing.T) {
+	db := newTestDB(t, &models.Tenant{}, &models.TenantProfile{}, &models.ModuleState{}, &models.SettingValue{}, &models.SpeechProfile{}, &models.LLMProfile{})
+	db.Create(&models.Tenant{ID: 1, Name: "T", Domain: "t.test", Enabled: true})
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Path)
+		w.Header().Set("Content-Type", "audio/pcm")
+		w.Write(make([]byte, 16000))
+	}))
+	defer srv.Close()
+	h := &Handler{DB: db}
+	app := tenantApp(1)
+	app.Get("/sp", h.ListSpeechProfiles)
+	app.Post("/sp", h.CreateSpeechProfile)
+	app.Put("/sp/:id", h.UpdateSpeechProfile)
+	app.Delete("/sp/:id", h.DeleteSpeechProfile)
+	app.Post("/sp/:id/default", h.MakeDefaultSpeechProfile)
+	app.Post("/sp/:id/test", h.TestSpeechProfile)
+	app.Put("/values/:module/:key", h.SetSystemSettingValue)
+	app.Get("/own", h.ListTenantSpeechProfiles)
+	add := func(body string) (p speechProfileView) {
+		t.Helper()
+		st, raw := doJSON(t, app, "POST", "/sp", body)
+		if json.Unmarshal(raw, &p); st != 201 {
+			t.Fatalf("%s: %d %s", body, st, raw)
+		}
+		return p
+	}
+	def := func() string {
+		var names []string
+		db.Model(&models.SpeechProfile{}).Where("is_default = ?", true).Pluck("name", &names)
+		return strings.Join(names, ",")
+	}
+	refused := func(method, path, body, want string) {
+		t.Helper()
+		if st, raw := doJSON(t, app, method, path, body); st != 400 || !strings.Contains(string(raw), want) {
+			t.Errorf("%s %s %s: %d %s", method, path, body, st, raw)
+		}
+	}
+
+	voice := add(`{"name":"Voice","format":"elevenlabs","base_url":"` + srv.URL + `","transcribes":false,"speaks":true}`)
+	var saved models.SpeechProfile
+	db.First(&saved, voice.ID)
+	if voice.Transcribes || saved.Transcribes || voice.IsDefault || def() != "" {
+		t.Fatalf("a voice-only provider transcribes: %+v", saved)
+	}
+	refused("POST", "/sp", `{"name":"x","format":"openai","transcribes":false}`, "what the provider does")
+	refused("POST", "/sp/"+idText(voice.ID)+"/default", "", "only reads text aloud")
+	refused("PUT", "/sp/"+idText(voice.ID), `{"speaks":false}`, "what the provider does")
+
+	// The first that transcribes is the default, though it isn't the first.
+	both := add(`{"name":"Both","format":"openai","speaks":true}`)
+	other := add(`{"name":"Other","format":"deepgram"}`)
+	if !both.IsDefault || !both.Transcribes || other.IsDefault {
+		t.Errorf("defaults: %+v %+v", both, other)
+	}
+	// Turning transcription off, or deleting, passes the default on, never to a voice.
+	doJSON(t, app, "PUT", "/sp/"+idText(both.ID), `{"transcribes":false}`)
+	if def() != "Other" {
+		t.Errorf("default after turning transcription off: %q", def())
+	}
+	doJSON(t, app, "DELETE", "/sp/"+idText(other.ID), "")
+	if def() != "" {
+		t.Errorf("a voice became the default: %q", def())
+	}
+	if st, raw := doJSON(t, app, "PUT", "/sp/"+idText(both.ID), `{"transcribes":true}`); st != 200 || def() != "Both" || !strings.Contains(string(raw), `"is_default":true`) {
+		t.Errorf("the only one that transcribes: %q %s", def(), raw)
+	}
+
+	// A voice's test is speaking.
+	if st, raw := doJSON(t, app, "POST", "/sp/"+idText(voice.ID)+"/test", ""); st != 200 || !strings.Contains(string(raw), `"ok":true`) ||
+		!strings.Contains(string(raw), `"last_test_ok":true`) || len(asked) != 1 || !strings.Contains(asked[0], "/text-to-speech/") {
+		t.Errorf("voice test: %d %s %v", st, raw, asked)
+	}
+
+	// The voice in use, for the system and for a tenant that inherits it.
+	inUse := func(path string) (v struct {
+		SpokenVoice struct {
+			ProfileID uint `json:"profile_id"`
+			Name      string
+			Own       bool
+			Missing   bool
+		} `json:"spoken_voice"`
+	}) {
+		_, raw := doJSON(t, app, "GET", path, "")
+		json.Unmarshal(raw, &v)
+		return v
+	}
+	if v := inUse("/sp").SpokenVoice; v.ProfileID != 0 || v.Name == "" || v.Own {
+		t.Errorf("built in: %+v", v)
+	}
+	if st, raw := doJSON(t, app, "PUT", "/values/call_handling/spoken_voice", `{"value":"profile:`+idText(voice.ID)+`|"}`); st != 200 {
+		t.Fatalf("set: %d %s", st, raw)
+	}
+	if v := inUse("/sp").SpokenVoice; v.ProfileID != voice.ID || v.Name != "Voice" || !v.Own {
+		t.Errorf("system: %+v", v)
+	}
+	if v := inUse("/own").SpokenVoice; v.ProfileID != voice.ID || v.Own {
+		t.Errorf("tenant: %+v", v)
+	}
+	// A tenant without the transcription module can have its own voice only.
+	app.Post("/own", h.CreateTenantSpeechProfile)
+	refused("POST", "/own", `{"name":"Mine","format":"elevenlabs","speaks":true}`, "turned off")
+	if st, raw := doJSON(t, app, "POST", "/own", `{"name":"Mine","format":"elevenlabs","speaks":true,"transcribes":false}`); st != 201 {
+		t.Errorf("own voice: %d %s", st, raw)
+	}
+	doJSON(t, app, "PUT", "/sp/"+idText(voice.ID), `{"enabled":false}`)
+	if v := inUse("/sp").SpokenVoice; !v.Missing {
+		t.Errorf("off: %+v", v)
+	}
+}

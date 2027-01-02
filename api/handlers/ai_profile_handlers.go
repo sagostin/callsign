@@ -105,17 +105,11 @@ func (h *Handler) byokContext(tenantID uint) fiber.Map {
 // ListTenantSpeechProfiles: GET /api/tenant/speech-profiles
 func (h *Handler) ListTenantSpeechProfiles(c *fiber.Ctx) error {
 	id := middleware.GetTenantID(c)
-	var rows []models.SpeechProfile
-	ownedBy(h.DB, &id).Order("is_default DESC, name").Find(&rows)
-	out := make([]speechProfileView, len(rows))
-	for i := range rows {
-		out[i] = speechView(&rows[i])
-	}
-	return c.JSON(fiber.Map{"data": out, "formats": speech.Formats, "byok": h.byokContext(id)})
+	return h.listSpeechProfiles(c, &id)
 }
 
 // CreateTenantSpeechProfile: POST /api/tenant/speech-profiles. The
-// tenant's first one is put in use.
+// tenant's first one that transcribes is put in use.
 func (h *Handler) CreateTenantSpeechProfile(c *fiber.Ctx) error {
 	owner, err := h.byokOwner(c, true)
 	if owner == nil {

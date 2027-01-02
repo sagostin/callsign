@@ -405,12 +405,12 @@ These need full access. A limited admin's request outside their group is answere
 | POST | `/api/tenant/integrations/subscriptions/:id/redeliver-dead` | Send its failed events again |
 | GET | `/api/tenant/integrations/deliveries[/:id]` | Events sent, and the answers |
 | POST | `/api/tenant/integrations/deliveries/:id/redeliver` | Send one again |
-| GET/POST/PUT/DELETE | `/api/tenant/speech-profiles[/:id]` | The tenant's own speech providers. This and the next six need the transcription module |
+| GET/POST/PUT/DELETE | `/api/tenant/speech-profiles[/:id]` | The tenant's own speech providers: `transcribes`, `speaks` or both. `transcribes` needs the transcription module. The list's `spoken_voice` is the voice in use |
 | GET | `/api/tenant/speech-profiles/:id/voices` | A provider's voices |
 | POST | `/api/tenant/speech-profiles/:id/test`, `/api/tenant/speech-profiles/:id/speak` | Test a provider, or hear it |
-| GET/POST/PUT/DELETE | `/api/tenant/llm-profiles[/:id]` | The tenant's own language models, for summaries; `POST /:id/test` tests one |
+| GET/POST/PUT/DELETE | `/api/tenant/llm-profiles[/:id]` | The tenant's own language models, for summaries (needs the transcription module, as do the templates); `POST /:id/test` tests one |
 | GET/PUT/DELETE | `/api/tenant/summary-templates[/:kind]` | What summaries are asked for; `POST /:kind/preview` tries it |
-| POST | `/api/tenant/speech-profiles/:id/default`, `/api/tenant/llm-profiles/:id/default` | Use this one |
+| POST | `/api/tenant/speech-profiles/:id/default`, `/api/tenant/llm-profiles/:id/default` | Transcribe or summarize with this one. The voice is the `call_handling/spoken_voice` setting: `profile:<id>\|` is a provider's usual voice |
 | DELETE | `/api/tenant/speech-profiles/default`, `/api/tenant/llm-profiles/default` | Use the system's again |
 | GET/PUT | `/api/tenant/messaging` | Messaging settings |
 | GET | `/api/classes-of-service` | Classes of service, with how many extensions and profiles use each |

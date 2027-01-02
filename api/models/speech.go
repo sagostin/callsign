@@ -15,9 +15,9 @@ const (
 	SpeechFormatElevenLabs = "elevenlabs" // ElevenLabs Scribe
 )
 
-// SpeechProfile is a speech-to-text provider: an API format, where it
-// is and its key. System profiles (TenantID nil) serve every tenant;
-// one is the default.
+// SpeechProfile is a speech provider: an API format, where it is and its
+// key. It transcribes, speaks, or both. System profiles (TenantID nil) serve
+// every tenant.
 type SpeechProfile struct {
 	ID        uint           `json:"id" gorm:"primaryKey"`
 	UUID      uuid.UUID      `json:"uuid" gorm:"type:uuid;uniqueIndex;not null"`
@@ -39,8 +39,11 @@ type SpeechProfile struct {
 	Language   string `json:"language"` // "" = detect
 	TimeoutSec int    `json:"timeout_sec" gorm:"default:120"`
 	MaxFileMB  int    `json:"max_file_mb" gorm:"default:25"`
-	IsDefault  bool   `json:"is_default"`
-	Enabled    bool   `json:"enabled" gorm:"default:true"`
+	// Transcribes: the profile turns audio into text. IsDefault is the one
+	// of those in use; the voice in use is a setting (SpokenVoice).
+	Transcribes bool `json:"transcribes" gorm:"default:true"`
+	IsDefault   bool `json:"is_default"`
+	Enabled     bool `json:"enabled" gorm:"default:true"`
 	// OnPrem marks a provider that runs on the operator's own servers, for
 	// tenants that mustn't send calls to a third party.
 	OnPrem bool `json:"on_prem"`
@@ -54,7 +57,7 @@ type SpeechProfile struct {
 	// that speak only the upload API.
 	LiveStreaming bool `json:"live_streaming"`
 
-	// Speaking: the profile also turns text into audio, for greetings.
+	// Speaks: the profile turns text into audio, for greetings and menus.
 	Speaks bool `json:"speaks"`
 	// Voice is the voice it speaks with unless one is chosen ("" = the
 	// format's); SpeakModel the model ("" = the format's).
