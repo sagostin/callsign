@@ -264,6 +264,7 @@ import AppPrompt from '@/components/portal/AppPrompt.vue'
 import ColleagueStatus from '@/components/portal/ColleagueStatus.vue'
 import { watchColleagues } from '@/services/myStatus'
 import { useAuth } from '@/services/auth'
+import { callFor } from '@/utils/callHistory'
 import { useModules } from '@/services/modules'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -566,17 +567,15 @@ const fetchRecentCalls = async () => {
   try {
     const res = await extensionPortalAPI.getCallHistory({ limit: 10 })
     const data = res.data?.data || res.data || []
-    // Show the other party. A call this extension made has its number as
-    // the caller (internal calls are "local", so direction can't say).
     const me = useAuth().state.user?.extension
     recentCalls.value = data.slice(0, 10).map(c => {
-      const made = c.direction === 'outbound' || (me && c.caller_id_number === me)
+      const { type, number, name } = callFor(me, c)
       const secs = c.billable_sec || 0
       return {
         id: c.id,
-        number: (made ? c.destination_number : c.caller_id_number) || '',
-        name: made ? null : (c.caller_id_name && c.caller_id_name !== c.caller_id_number ? c.caller_id_name : null),
-        type: made ? 'outgoing' : (!c.answer_time ? 'missed' : 'incoming'),
+        number,
+        name,
+        type: { outbound: 'outgoing', inbound: 'incoming' }[type] || type,
         duration: secs ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}` : null,
         time: c.start_time ? formatTimeAgo(new Date(c.start_time)) : ''
       }

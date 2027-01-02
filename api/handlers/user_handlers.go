@@ -56,13 +56,10 @@ func (h *Handler) GetUserCallHistory(c *fiber.Ctx) error {
 	}
 
 	// Fetch CDR for the user's extension
-	var cdrs []models.CallRecord
-	if err := h.DB.Where("tenant_id = ? AND (caller_id_number = ? OR destination_number = ?)",
-		middleware.GetTenantID(c), user.Extension, user.Extension).
-		Order("start_time DESC").
-		Limit(100).
-		Find(&cdrs).Error; err != nil {
-		return c.JSON(fiber.Map{"data": []interface{}{}})
+	cdrs, err := models.ExtensionHistory(h.DB, middleware.GetTenantID(c), user.Extension, 100)
+	if err != nil {
+		h.logError("USER_PORTAL", "GetUserCallHistory: "+err.Error(), h.reqFields(c, nil))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't load your calls"})
 	}
 
 	return c.JSON(fiber.Map{"data": cdrs})

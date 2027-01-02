@@ -566,7 +566,7 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/extension/portal/devices` | Extension's devices |
-| GET | `/api/extension/portal/call-history` | Call history |
+| GET | `/api/extension/portal/call-history` | Calls the extension made, answered or missed, latest first (`limit`, 100 by default, up to 500). `answered_by` is the extension that picked up |
 | GET | `/api/extension/portal/voicemail` | Voicemail |
 | GET | `/api/extension/portal/unread` | How many texts and voice messages are unread |
 | GET | `/api/extension/portal/webrtc-config` | What the browser phone needs to connect: address, domain, STUN and TURN servers |
