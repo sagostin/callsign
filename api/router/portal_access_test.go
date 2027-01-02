@@ -106,6 +106,7 @@ var portalCases = map[string]portalCase{
 	"POST /api/messaging/send":                     {kind: owned, path: "/api/messaging/send", body: `{"thread_id":1,"body":"hello"}`},
 	"GET /api/messaging/attachments/:id":           {kind: owned, path: "/api/messaging/attachments/1"},
 	"GET /api/messaging/my-numbers":                {kind: listed, path: "/api/messaging/my-numbers"},
+	"GET /api/messaging/replies":                   {kind: shared, path: "/api/messaging/replies"},
 }
 
 func seedPortal(t *testing.T) *gorm.DB {
@@ -123,7 +124,7 @@ func seedPortal(t *testing.T) *gorm.DB {
 		&models.FaxBox{}, &models.FaxJob{}, &models.FaxAttempt{}, &models.FaxPrepared{}, &models.FaxEndpoint{},
 		&models.Device{}, &models.AuditLog{}, &models.Destination{}, &models.SMSNumberAssignment{}, &models.ChatThread{}, &models.ChatMessage{},
 		&models.ChatAttachment{}, &models.ChatThreadRead{}, &models.MessageQueueItem{}, &models.MessagingProvider{}, &models.MessagingOptOut{},
-		&models.MessagingSettings{}, &models.MessageEvent{}, &models.PermissionGroup{}); err != nil {
+		&models.MessagingSettings{}, &models.MessageEvent{}, &models.PermissionGroup{}, &models.TextReply{}); err != nil {
 		t.Fatal(err)
 	}
 	must := func(v interface{}) {
@@ -165,6 +166,7 @@ func seedPortal(t *testing.T) *gorm.DB {
 	must(&models.Destination{ID: 1, TenantID: 1, DestinationNumber: "+15125550100", Description: "SECRET", SMSEnabled: true, SMSMode: "shared", Enabled: true})
 	must(&models.SMSNumberAssignment{TenantID: 1, DestinationID: 1, ExtensionID: 11, Enabled: true})
 	must(&models.ChatThread{ID: 1, TenantID: 1, Channel: models.ChannelSMS, LocalNumber: "+15125550100", RemoteNumber: "+15125559001", Status: "open"})
+	must(&models.TextReply{TenantID: 1, Title: "SHARED", Body: "SHARED"})
 	must(&models.ChatMessage{ID: 1, TenantID: 1, ThreadID: 1, SenderType: "contact", Body: "SECRET", Status: "delivered"})
 	must(&models.ChatAttachment{ID: 1, TenantID: 1, MessageID: 1, FileName: "SECRET.jpg", ContentType: "image/jpeg", DataBase64: "U0VDUkVU"})
 	return db

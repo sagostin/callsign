@@ -40,7 +40,7 @@ What each one teaches:
 
 ## 2. Summary
 
-Of 168 items the four products list between them, CallSign has 71 working, 37 partly and 1 as a page only. It lacks 57, and 2 aren't its job.
+Of 168 items the four products list between them, CallSign has 73 working, 37 partly and 1 as a page only. It lacks 55, and 2 aren't its job.
 
 | Area | ✅ | 🟡 | 🔲 | ❌ |
 |---|---|---|---|---|
@@ -49,14 +49,14 @@ Of 168 items the four products list between them, CallSign has 71 working, 37 pa
 | Voicemail and fax | 6 | 2 |  |  |
 | Call center | 9 | 3 |  | 3 |
 | Outbound campaigns | 1 | 1 |  | 5 |
-| Messaging | 4 | 1 | 1 | 10 |
+| Messaging | 6 | 1 | 1 | 8 |
 | Apps, meetings and contacts | 7 | 4 |  | 9 |
 | AI | 3 | 3 |  | 7 |
 | Integrations | 1 | 4 |  | 5 |
 | Reports | 1 | 2 |  | 4 |
 | Security | 5 | 3 |  | 1 |
 | Running the system | 6 | 5 |  | 4 |
-| **All** | **71** | **37** | **1** | **57** |
+| **All** | **73** | **37** | **1** | **55** |
 
 - **The core phone system holds up well.** Most gaps in basic calling are small: ringing back when a busy colleague is free, moving a call between your own devices.
 - **The biggest gaps are around the calls:** ready-made CRM and Microsoft 365 links, chat between colleagues, WhatsApp and web chat, video, native mobile apps.
@@ -180,11 +180,11 @@ Of 168 items the four products list between them, CallSign has 71 working, 37 pa
 | Instagram, shared email, Google reviews | | N | | | ❌ | |
 | Live chat on a website | E | | | | ❌ | A channel type exists in the code only |
 | Bulk texts | • | • | | + | ❌ | Needs sender registration in North America |
-| Automatic text after a missed call | • | | | | ❌ | A menu can send a text today |
+| Automatic text after a missed call | • | | | | ✅ | Per number, once a day per caller, with other words when closed |
 | Messages that go to a queue | • | | | | 🟡 | Inbox members claim them. No automatic assignment |
 | Message flow designer | U | | | | ❌ | |
 | Message API | S | • | | | ✅ | Pictures can't be sent through it yet |
-| Ready-made replies | | | | + | ❌ | |
+| Ready-made replies | | | | + | ✅ | One list per tenant, with the person's first name filled in |
 | Translated texts | | | | A | ❌ | |
 | Sender registration (10DLC) in the product | | • | • | + | ❌ | Done with the carrier |
 | Texts on desk phones | | | • | | ❌ | |
@@ -323,7 +323,7 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 | 4 | [Alerts](#alerts-for-queues-trunks-and-attacks) for queues, trunks and attacks. **Done** | S | Yeastar, RingCentral |
 | 5 | [Notes, tags and results](#notes-tags-and-results-on-calls) on calls. **Done** | M | Yeastar, Ringover |
 | 6 | [Returning callers reach the right person](#returning-callers-reach-the-right-person). **Done** | M | Yeastar, Ringover |
-| 7 | [Missed-call texts and ready-made replies](#missed-call-texts-and-ready-made-replies) | S | Yeastar, RingCentral |
+| 7 | [Missed-call texts and ready-made replies](#missed-call-texts-and-ready-made-replies). **Done** | S | Yeastar, RingCentral |
 | | **Next: offices and call centers** | | |
 | 8 | [Queues: priority, skills, surveys](#queues-priority-skills-and-surveys) | M | Yeastar, Ringover |
 | 9 | [Sites](#sites) | M | RingCentral, Ringover |
@@ -414,6 +414,7 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 - **To build:** a switch and wording per number, with open and closed versions. A tenant's list of ready-made replies with the person's name filled in.
 - **Watch for:** only to numbers that can receive texts, once per caller in a while, never to someone who opted out. In North America the sending number must be registered, or carriers block it.
 - **Done when:** a missed call sends one text, a second call an hour later sends none, and STOP ends it.
+- **Built:** each number has "Missed calls" settings: on or off, which number it comes from, the wording, and hours with other wording outside them. A caller gets it once a day at most. Voicemail and menus count as missed, unless someone was reached in the end. In North America a landline can't be told from a mobile, so texts to landlines go out and fail. Not sent to hidden, toll-free or foreign numbers, or to callers who asked a queue to ring them back. Ready-made replies have a page of their own and a button in the inbox, which now shows contacts' names.
 
 ### 5.3 Briefs: next
 
@@ -474,7 +475,7 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 
 1. **Import extensions and company contacts.** Done. They make a trial customer's move possible.
 2. **Toll-fraud guard and alerts (done).** They should be in place before real customers' calls run through it.
-3. **Notes and results (done), returning callers (done), missed-call texts.** These are what people will notice day to day.
+3. **Notes and results (done), returning callers (done), missed-call texts (done).** These are what people will notice day to day.
 4. **A design for the AI receptionist,** started alongside, since it takes the longest to get right.
 
 ## 6. Sources and limits

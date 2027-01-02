@@ -183,6 +183,7 @@ var portalRoutes = []string{
 	"POST /api/messaging/send",
 	"GET /api/messaging/attachments/:id",
 	"GET /api/messaging/my-numbers",
+	"GET /api/messaging/replies",
 }
 
 // Init sets up all routes and middleware
@@ -787,6 +788,8 @@ func (r *Router) Init() {
 	msgRoutes.Put("/conversations/:id/status", r.Handler.SetConversationStatus)
 	msgRoutes.Post("/conversations/:id/unread", r.Handler.MarkConversationUnread)
 	msgRoutes.Get("/my-numbers", r.Handler.SendableNumbers)
+	msgRoutes.Get("/replies", r.Handler.GetTextReplies)
+	msgRoutes.Put("/replies", r.Handler.SaveTextReplies)
 	msgRoutes.Post("/send", r.Handler.SendMessage)
 	msgRoutes.Get("/attachments/:id", r.Handler.InboxAttachment)
 	msgRoutes.Get("/messages/:id/events", r.Handler.MessageEvents)

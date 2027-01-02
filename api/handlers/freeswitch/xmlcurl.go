@@ -109,6 +109,9 @@ type FSHandler struct {
 	Trunks *trunks.Directory
 	// OnEmergency is given the record of a call to an emergency number.
 	OnEmergency func(*models.CallRecord)
+	// OnMissed is given the record of a call nobody answered, and the
+	// tenant's number they rang.
+	OnMissed func(rec *models.CallRecord, number string)
 }
 
 // NewFSHandler creates a new FreeSWITCH handler

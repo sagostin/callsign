@@ -219,7 +219,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 
 | Method | Path | Description |
 |---|---|---|
-| CRUD | `/api/numbers[/:id]` | The tenant's numbers and where they ring. A tenant admin adds and removes those on its own trunks (`own_trunk_id`), and others only with `add_numbers` (below). A GET also says what may be added: `may_add`, `own_trunks`. `return_hours` (0 is off, up to 2160) first rings whoever last called or spoke to the caller within that time, for `return_ring_sec` (5 to 60) seconds, only during `return_time_condition_id` if set |
+| CRUD | `/api/numbers[/:id]` | The tenant's numbers and where they ring. A tenant admin adds and removes those on its own trunks (`own_trunk_id`), and others only with `add_numbers` (below). A GET also says what may be added: `may_add`, `own_trunks`. `return_hours` (0 is off, up to 2160) first rings whoever last called or spoke to the caller within that time, for `return_ring_sec` (5 to 60) seconds, only during `return_time_condition_id` if set. `missed_text_on` texts callers nobody answers: `missed_text_from_id` (one of the texting numbers, null for this one), `missed_text_open` and `missed_text_closed` (up to 320 characters, empty for the wording in `missed_text_defaults`), `missed_text_hours_id` (the time condition that says when it's open) |
 | POST | `/api/numbers/:id/location` | Assign number to E911 location |
 | DELETE | `/api/numbers/:id/location` | Unassign from location |
 
@@ -334,6 +334,8 @@ A tenant's own. The same paths under `/api/system` (system admin) are for what e
 | PUT | `/api/messaging/conversations/:id/status` | `{status: open\|resolved}` |
 | POST | `/api/messaging/conversations/:id/unread` | `{message_id}`: unread again from that message, for the caller only |
 | GET | `/api/messaging/my-numbers` | `{data, extension_id, admin}`: the texting numbers the caller may send from, default first, and who they are to the inbox. The inbox endpoints are open to phone portal users, for their own numbers |
+| GET | `/api/messaging/replies` | The tenant's ready-made replies, in order: `{data: [{id, title, body}], name}`. `{name}` in a body stands for the organization (`name`), `{person}` for the person's first name. Open to phone portal users |
+| PUT | `/api/messaging/replies` | `{replies: [{title, body}]}` replaces the list. Up to 100, titles up to 60 characters and bodies up to 1,000 |
 | GET | `/api/media/m/:token` | Public: an attachment for the carrier sending it, by a signed link valid for an hour |
 | GET/PUT/POST/DELETE | `/api/messaging/numbers/*` | SMS number management. `/numbers/:id/assignments` lists a number's members: any number for a shared inbox, one owner for a personal number (a second gets 409). Members see only their numbers' threads; admins see all. |
 | GET/PUT | `/api/messaging/settings` | The tenant's texting settings |

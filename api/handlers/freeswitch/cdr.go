@@ -114,8 +114,12 @@ type XMLVariables struct {
 	QueueAgent           string `xml:"cc_agent"`
 	QueueCallback        string `xml:"queue_callback"`       // models.CallbackVar
 	CallerRule           string `xml:"callsign_caller_rule"` // models.CallerRuleVar
-	LastAgent            string `xml:"callsign_last_agent"`  // models.LastAgentVar
-	QueueSince           string `xml:"callsign_queue_since"` // models.QueueSinceVar
+	InboundNumber        string `xml:"inbound_number"`       // the tenant's number that was called
+	// Set by the conference and by a fax being received.
+	ConferenceUUID string `xml:"conference_uuid"`
+	FaxResult      string `xml:"fax_result_code"`
+	LastAgent      string `xml:"callsign_last_agent"`  // models.LastAgentVar
+	QueueSince     string `xml:"callsign_queue_since"` // models.QueueSinceVar
 	// The call block rule that refused the call (models.CallBlockVar).
 	CallBlock       string `xml:"callsign_call_block"`
 	LinesFull       string `xml:"callsign_lines_full"` // models.LinesFullVar
@@ -243,6 +247,12 @@ func (h *FSHandler) HandleXMLCDR(c *fiber.Ctx) error {
 	if h.OnEmergency != nil && record.TenantID != 0 && record.Direction != models.CallDirectionInbound &&
 		models.ReachesEmergency(h.DB, record.TenantID, record.DestinationNumber) {
 		go h.OnEmergency(record)
+	}
+	// The caller's own leg, and not one that was blocked or did what it came
+	// for without a person.
+	if v := xmlCDR.Variables; h.OnMissed != nil && record.TenantID != 0 && v.InboundNumber != "" && v.Direction == "inbound" &&
+		v.CallBlock == "" && v.ConferenceUUID == "" && v.FaxResult == "" && record.NobodyAnswered(strings.HasPrefix(v.HangupDisposition, "recv_")) {
+		go h.OnMissed(record, urlDecode(v.InboundNumber))
 	}
 	// The first leg of a call placed on request closes the request.
 	if id := urlDecode(xmlCDR.Variables.CallRequestID); id != "" && id == record.UUID.String() {

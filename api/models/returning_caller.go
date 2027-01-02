@@ -63,8 +63,7 @@ func (d *Destination) ReturningNow(db *gorm.DB, at time.Time) bool {
 	if d.ReturnTimeConditionID == nil {
 		return true
 	}
-	c := CallHandlingCondition{Type: CondTimeCondition, Value: fmt.Sprint(*d.ReturnTimeConditionID)}
-	return c.matchesSaved(db, RuleCall{At: at.In(TenantLocation(db, d.TenantID))}, d.TenantID)
+	return timeConditionMatches(db, d.TenantID, *d.ReturnTimeConditionID, at)
 }
 
 // CheckReturning checks a number's settings for returning callers.
@@ -88,11 +87,11 @@ func (d *Destination) CheckReturning(db *gorm.DB, tenantID uint) error {
 	return nil
 }
 
-// NumbersReturningBy lists the tenant's numbers that look for returning
-// callers only during a time condition.
-func NumbersReturningBy(db *gorm.DB, tenantID, id uint) []string {
+// NumbersUsingHours lists the tenant's numbers that use a time condition for
+// returning callers or for the missed-call text.
+func NumbersUsingHours(db *gorm.DB, tenantID, id uint) []string {
 	var numbers []string
-	db.Model(&Destination{}).Where("tenant_id = ? AND return_time_condition_id = ?", tenantID, id).
+	db.Model(&Destination{}).Where("tenant_id = ? AND (return_time_condition_id = ? OR missed_text_hours_id = ?)", tenantID, id, id).
 		Order("id").Limit(5).Pluck("destination_number", &numbers)
 	return numbers
 }

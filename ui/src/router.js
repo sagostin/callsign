@@ -174,6 +174,7 @@ const routes = [
 
       { path: 'messaging', component: () => import('./views/admin/Messaging.vue'), name: 'Messaging' },
       { path: 'messaging-numbers', component: () => import('./views/admin/MessagingNumbers.vue'), name: 'MessagingNumbers' },
+      { path: 'text-replies', component: () => import('./views/admin/TextReplies.vue'), name: 'TextReplies' },
       { path: 'locations', component: () => import('./views/admin/LocationManager.vue'), name: 'LocationManager' },
       { path: 'reports', component: () => import('./views/admin/Reports.vue'), name: 'Reports' },
       { path: 'audit-log', component: () => import('./views/admin/AuditLog.vue'), name: 'AuditLog' },

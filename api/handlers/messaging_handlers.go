@@ -72,6 +72,8 @@ type inboxThread struct {
 	LastMessage  string `json:"last_message"`            // the latest message, for the list
 	Unread       int    `json:"unread"`                  // the viewer's own unread count
 	AssignedName string `json:"assigned_name,omitempty"` // who has it
+	ContactName  string `json:"contact_name,omitempty"`  // whose number it is, if that's known
+	FirstName    string `json:"first_name,omitempty"`    // their first name, for one conversation
 }
 
 // ListConversations lists the texting threads the viewer may see, newest
@@ -141,7 +143,9 @@ func (h *Handler) GetConversation(c *fiber.Ctx) error {
 		}
 		out[len(msgs)-1-i] = inboxMessage{ChatMessage: m, Direction: dir}
 	}
-	return c.JSON(fiber.Map{"thread": h.inboxView(c, thread), "messages": out})
+	view := h.inboxView(c, thread)
+	view.FirstName = models.FirstNameOf(h.DB, tenantID, thread.RemoteNumber)
+	return c.JSON(fiber.Map{"thread": view, "messages": out})
 }
 
 // textThreadFor is the tenant's texting thread with that id, if the

@@ -440,6 +440,12 @@ They see only the pages of those areas, and on a page they may only view, a note
 - **Calls to this number**: an extension, ring group, queue, IVR menu, voicemail, time condition, call flow, outside number and so on.
 - **Caller rules**: send some callers elsewhere, by their number.
 - **Returning callers**: first ring whoever last called this person or spoke to them, if that was within the time you pick. When they aren't free or don't answer, the call goes on as usual. You can limit it to a time condition. Call blocks and caller rules come first, and callers who hide their number are treated like everyone else. The call's history shows who was tried, or why they weren't.
+- **Missed calls**: text callers nobody answers. Shown once the tenant has a texting number.
+  - It comes from this number, or another texting number. In the US and Canada that number must be registered for texting, or carriers block it.
+  - Write your own message or leave it empty for the one shown. Pick **Open hours** to send other words when you're closed.
+  - A caller gets it once a day at most. Voicemail, menus and a queue nobody answered count as missed. Hanging up within 4 seconds doesn't.
+  - It isn't sent to hidden, toll-free or foreign numbers, to anyone who texted STOP, or to callers waiting for a queue to ring them back.
+  - The conversation waits under **Resolved** in Messaging and opens when they answer. The call's history shows whether the text went.
 - **Fax detection**: send faxes to a fax box.
 
 **See its call flow** draws the whole way a call to it takes.
@@ -873,6 +879,8 @@ Two-way texting (SMS/MMS). The inbox is at **Admin → Messaging**, and the numb
 - Real-time delivery via WebSocket
 - Shared numbers that several people answer, and personal ones
 - People who text STOP aren't texted again
+- **Ready-made replies**: write them at **Admin → Ready-made Replies**. In a conversation, the button next to the paper clip puts one in the message, to change before sending. `{person}` becomes their first name, if they're in your contacts
+- Numbers can text callers nobody answers: see **Missed calls** on the number
 
 ### Fax
 

@@ -139,7 +139,7 @@ func publishOutbound(db *gorm.DB, item *models.MessageQueueItem, typ, status, er
 }
 
 // senderContext says who sent an outbound text, for event context:
-// sender_type (extension, user, api_key, system, bot) and, for a member,
+// sender_type (extension, user, api_key, system, bot, missed_call) and, for a member,
 // extension_id and extension (its number).
 func senderContext(db *gorm.DB, tenantID uint, typ string, id uint) map[string]interface{} {
 	if typ == "" {

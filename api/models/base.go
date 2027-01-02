@@ -239,6 +239,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&ProviderBlock{},
 		&CallLimit{},
 		&CallResult{},
+		&TextReply{},
 		&CallNote{},
 		&ProviderCallLimit{},
 		&OutsideCall{},

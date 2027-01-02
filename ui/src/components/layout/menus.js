@@ -9,7 +9,7 @@
 import {
   Activity, AlarmClock, Archive, AudioLines, BarChart3, BookKey, BookUser, Building, Cable, ClipboardList, Clock, Container, Download,
   FileCode, GalleryVerticalEnd, Gauge, GitMerge, Globe, Hash, IdCard, Layers, LayoutDashboard, ListOrdered, MapPin,
-  Megaphone, Menu, MessageCircle, MessageSquare, MonitorSmartphone, Network, Phone, PhoneCall, PhoneForwarded,
+  Megaphone, Menu, MessageCircle, MessageSquare, MessageSquareText, MonitorSmartphone, Network, Phone, PhoneCall, PhoneForwarded,
   PhoneIncoming, PlayCircle, PlugZap, Printer, Search, Server, Settings, Shield, ShieldBan, ShieldCheck, SlidersHorizontal, Smartphone, Split,
   Tag, Terminal, UserCog, Users, Video, Voicemail, Volume2, Zap, OctagonAlert
 } from 'lucide-vue-next'
@@ -63,6 +63,7 @@ export const TENANT_MENU = [
   { title: 'Communications', folds: true, items: [
     { label: 'Messaging', to: '/admin/messaging', area: 'messages', icon: MessageSquare, module: 'texting', also: 'texts sms' },
     { label: 'Messaging Numbers', to: '/admin/messaging-numbers', area: 'messages', icon: Smartphone, module: 'texting', also: 'texts sms' },
+    { label: 'Ready-made Replies', to: '/admin/text-replies', area: 'messages', icon: MessageSquareText, module: 'texting', also: 'texts sms templates canned snippets' },
     { label: 'Contacts', to: '/admin/contacts', area: 'messages', icon: BookUser, also: 'phonebook address book directory customers' },
     { label: 'Chat', to: '/admin/chat', area: 'messages', icon: MessageCircle },
     { label: 'Conferences', to: '/admin/conferences', area: 'conferences', icon: Video, module: 'conference', also: 'meetings' },

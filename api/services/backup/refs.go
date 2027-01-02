@@ -35,7 +35,7 @@ var refColumns = map[string]map[string]string{
 	"conference_members":       {"conference_id": "conferences", "extension_id": "extensions"},
 	"conversations":            {"extension_id": "extensions"},
 	"default_outbound_routes":  {"gateway_id": "gateways", "gateway2_id": "gateways", "global_route_id": "default_outbound_routes", "time_condition_id": "time_conditions", "number_list_id": "number_lists"},
-	"destinations":             {"fax_detect_box_id": "fax_boxes", "sms_provider_id": "messaging_providers", "own_trunk_id": "gateways"},
+	"destinations":             {"fax_detect_box_id": "fax_boxes", "sms_provider_id": "messaging_providers", "own_trunk_id": "gateways", "return_time_condition_id": "time_conditions", "missed_text_hours_id": "time_conditions", "missed_text_from_id": "destinations"},
 	"device_lines":             {"device_id": "devices", "extension_id": "extensions"},
 	"device_profiles":          {"firmware_id": "firmwares", "template_id": "device_templates"},
 	"device_templates":         {"firmware_id": "firmwares", "parent_id": "device_templates"},

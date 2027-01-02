@@ -42,7 +42,7 @@ import { ref, watch } from 'vue'
 import { ParkingCircle,
   PhoneCall, PhoneIncoming, CornerDownRight, ListTree, Hash, Clock, Users, User,
   BellRing, PhoneMissed, BellOff, Forward, Voicemail, ListOrdered, Asterisk, Route,
-  Ban, PhoneOff, Headphones, LogIn, ListChecks, Megaphone, Disc
+  Ban, PhoneOff, Headphones, LogIn, ListChecks, Megaphone, Disc, MessageSquareText
 } from 'lucide-vue-next'
 import { cdrAPI } from '@/services/api'
 
@@ -80,7 +80,7 @@ const icons = {
   answered: PhoneCall, no_answer: PhoneMissed, dnd: BellOff, forward: Forward,
   voicemail: Voicemail, queue: ListOrdered, feature_code: Asterisk, route: Route,
   blocked: Ban, hangup: PhoneOff, monitor: Headphones, hot_desk: LogIn, rule: ListChecks, page: Megaphone,
-  recording: Disc, park: ParkingCircle, park_returned: ParkingCircle
+  recording: Disc, text: MessageSquareText, park: ParkingCircle, park_returned: ParkingCircle
 }
 const iconOf = (kind) => icons[kind] || CornerDownRight
 

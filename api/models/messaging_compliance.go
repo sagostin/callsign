@@ -21,7 +21,7 @@ type MessagingAutoReply struct {
 	TenantID   uint      `gorm:"not null;uniqueIndex:idx_auto_reply"`
 	Number     string    `gorm:"size:32;not null;uniqueIndex:idx_auto_reply"`
 	Peer       string    `gorm:"size:32;not null;uniqueIndex:idx_auto_reply"`
-	Kind       string    `gorm:"size:8;not null;uniqueIndex:idx_auto_reply"` // stop, start, help
+	Kind       string    `gorm:"size:8;not null;uniqueIndex:idx_auto_reply"` // stop, start, help, missed
 	LastSentAt time.Time `gorm:"not null"`
 }
 

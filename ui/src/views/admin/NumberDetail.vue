@@ -51,6 +51,10 @@
         </FormField>
       </FormSection>
 
+      <FormSection v-if="form.destinationType !== 'fax_box' && (textingNumbers.length || form.missedText.on)" title="Missed calls">
+        <MissedCallText v-model="form.missedText" :number-id="number.id" :texting="textingNumbers" :time-conditions="timeConditions" :defaults="missedDefaults" />
+      </FormSection>
+
       <FormSection v-if="faxAvailable && form.destinationType !== 'fax_box'" title="Fax detection" columns="1">
         <FormField label="When a fax calls" for="num-fax"
           :hint="`The number answers every call and listens for fax tones for ${detectSeconds} seconds. Faxes go to the fax box; everyone else is then put through as usual, after a short silence.`">
@@ -69,13 +73,14 @@ import { askFirst } from '@/composables/useAsk'
 import { ref, onMounted, inject } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { can } from '../../services/access'
-import { numbersAPI, faxAPI, timeConditionsAPI } from '../../services/api.js'
+import { numbersAPI, faxAPI, timeConditionsAPI, messagingNumbersAPI } from '../../services/api.js'
 import FormPage from '../../components/forms/FormPage.vue'
 import FormSection from '../../components/forms/FormSection.vue'
 import FormField from '../../components/forms/FormField.vue'
 import DestinationPicker from '../../components/common/DestinationPicker.vue'
 import CallerRules from '../../components/routing/CallerRules.vue'
 import ReturningCallers from '../../components/routing/ReturningCallers.vue'
+import MissedCallText from '../../components/routing/MissedCallText.vue'
 import { rulesFromServer, rulesToServer, rulesError } from '../../services/callerRules'
 import { useDestinations } from '../../services/destinations'
 import { formatPhoneNumber } from '../../utils/formatters'
@@ -99,6 +104,8 @@ const ownTrunks = ref([])
 const faxBoxes = ref([])
 const faxAvailable = ref(false)
 const timeConditions = ref([])
+const textingNumbers = ref([])
+const missedDefaults = ref(['', ''])
 
 const form = ref({
   destinationType: 'extension',
@@ -113,6 +120,7 @@ const form = ref({
   returnHours: 0,
   returnRingSec: 15,
   returnTimeConditionId: null,
+  missedText: { on: false, open: '', closed: '', hoursId: null, fromId: null },
   ownTrunkId: null,
 })
 
@@ -124,6 +132,7 @@ const load = async () => {
     number.value = n
     mayAdd.value = !!_meta?.may_add
     ownTrunks.value = _meta?.own_trunks || []
+    missedDefaults.value = _meta?.missed_text_defaults || ['', '']
     form.value = {
       destinationType: n.destination_type || 'extension',
       destinationTarget: String(n.destination_target || ''),
@@ -137,6 +146,10 @@ const load = async () => {
       returnHours: n.return_hours || 0,
       returnRingSec: n.return_ring_sec || 15,
       returnTimeConditionId: n.return_time_condition_id || null,
+      missedText: {
+        on: !!n.missed_text_on, open: n.missed_text_open || '', closed: n.missed_text_closed || '',
+        hoursId: n.missed_text_hours_id || null, fromId: n.missed_text_from_id || null,
+      },
       ownTrunkId: n.own_trunk_id,
     }
   } catch (err) {
@@ -146,10 +159,14 @@ const load = async () => {
   }
   try {
     const { data } = await timeConditionsAPI.list()
-    timeConditions.value = (data?.data || data || []).filter(t => t.enabled !== false || t.id === form.value.returnTimeConditionId)
+    timeConditions.value = (data?.data || data || []).filter(t => t.enabled !== false || t.id === form.value.returnTimeConditionId || t.id === form.value.missedText.hoursId)
   } catch {
     timeConditions.value = []
   }
+  try {
+    const { data } = await messagingNumbersAPI.list()
+    textingNumbers.value = data || []
+  } catch { /* texting is off */ }
   // Fax boxes for fax detection; none (or fax turned off) hides it.
   if (!can('fax')) return
   try {
@@ -171,12 +188,17 @@ const removeNumber = async () => {
   }
 }
 
+const missedTextError = () => {
+  const { on, fromId } = form.value.missedText
+  return on && !fromId && !textingNumbers.value.some((n) => n.id === number.value.id) ? 'Choose a number to send the missed-call text from' : ''
+}
+
 const saveChanges = async () => {
   if (!form.value.destinationTarget && findType(form.value.destinationType)?.target !== 'none') {
     toast?.error('Choose where calls go')
     return
   }
-  const problem = ringToneError(form.value.alertInfo) || ringTimeError(form.value.returnHours, form.value.returnRingSec) || rulesError(form.value.callerRules, (t) => findType(t)?.target !== 'none')
+  const problem = ringToneError(form.value.alertInfo) || ringTimeError(form.value.returnHours, form.value.returnRingSec) || rulesError(form.value.callerRules, (t) => findType(t)?.target !== 'none') || missedTextError()
   if (problem) {
     toast?.error(problem)
     return
@@ -197,6 +219,11 @@ const saveChanges = async () => {
       return_hours: f.returnHours,
       return_ring_sec: f.returnHours ? f.returnRingSec : 0,
       return_time_condition_id: f.returnHours ? f.returnTimeConditionId : null,
+      missed_text_on: f.missedText.on,
+      missed_text_open: f.missedText.open,
+      missed_text_closed: f.missedText.closed,
+      missed_text_hours_id: f.missedText.hoursId,
+      missed_text_from_id: f.missedText.fromId,
       own_trunk_id: f.ownTrunkId,
     })
     toast?.success('Number saved')

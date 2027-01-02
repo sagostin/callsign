@@ -764,8 +764,8 @@ func (h *Handler) DeleteTimeCondition(c *fiber.Ctx) error {
 	if used := models.CallRulesUsing(h.DB, tenantID, models.CondTimeCondition, condition.ID); len(used) > 0 {
 		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Call handling rules use its hours (" + strings.Join(used, ", ") + "). Change them first."})
 	}
-	if used := models.NumbersReturningBy(h.DB, tenantID, condition.ID); len(used) > 0 {
-		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Numbers use its hours for returning callers (" + strings.Join(used, ", ") + "). Change them first."})
+	if used := models.NumbersUsingHours(h.DB, tenantID, condition.ID); len(used) > 0 {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Numbers use its hours (" + strings.Join(used, ", ") + "). Change them first."})
 	}
 	h.DB.Delete(&condition)
 	h.reloadXML()
@@ -1103,7 +1103,8 @@ func (h *Handler) withNumberChoices(c *fiber.Ctx, tenantID uint, data interface{
 	for i, t := range trunks {
 		own[i] = fiber.Map{"id": t.ID, "name": t.GatewayName}
 	}
-	return fiber.Map{"data": data, "may_add": h.mayAddNumbers(c, tenantID), "own_trunks": own}
+	return fiber.Map{"data": data, "may_add": h.mayAddNumbers(c, tenantID), "own_trunks": own,
+		"missed_text_defaults": []string{models.DefaultMissedText, models.DefaultMissedTextClosed}}
 }
 
 // mayAddNumbers reports whether whoever asks may add and remove a tenant's
@@ -1567,8 +1568,12 @@ func (h *Handler) checkNumberDestination(c *fiber.Ctx, number *models.Destinatio
 	}
 	if number.DestinationType == models.DestFaxBox {
 		number.ReturnHours = 0
+		number.MissedTextOn = false
 	}
 	if err := number.CheckReturning(h.DB, tenantID); err != nil {
+		return err
+	}
+	if err := number.CheckMissedText(h.DB, tenantID); err != nil {
 		return err
 	}
 	// Fax detection: off for a number that already goes to a fax box.
